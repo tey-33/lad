@@ -14,8 +14,9 @@ import { S, save, track, local } from "../core/store.js";
 import { listen, expect, input, muteFor, hasPiano, pc } from "../audio/input.js";
 import { audio, heard, click, note, sequence, load, hush } from "../audio/sound.js";
 import { getScore, metaOf } from "./repo.js";
+import { jamTask, tradeDrill, symbolDrill, jazzEarDrill, techDrill } from "./jazz.js";
 
-const lvl = (k, d = 1.5) => Math.max(1, Math.min(8, Math.round(skill(S, k) ?? d)));
+export const lvl = (k, d = 1.5) => Math.max(1, Math.min(8, Math.round(skill(S, k) ?? d)));
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 export const nm = (m, f = 0) => cap(noteName(typeof m === "number" ? spell(m, f) : m, local.names));
 
@@ -25,9 +26,9 @@ export function staff(notes, clef, fifths = 0) {
   hands[clef] = [{ t: 0, d: 1920, dur: { base: "w", dots: 0, trip: 0 }, hand: clef, notes: notes.map((n) => ({ ...n, finger: 0 })), rest: false, tie: false }];
   const box = paperOf(finishScore({ title: "Нота", key: keys[fifths] || "C", num: 4, den: 4, barLen: 1920, pickup: 0, hands, total: 1920 }), { fingers: false }); box.style.maxWidth = "300px"; box.style.marginInline = "auto"; return box;
 }
-function board(s, lo, hi, tall) { const kb = keyboard({ ...fitRange(lo, hi, matchMedia("(max-width: 760px)").matches ? 14 : 24) }); put(s.kb, kb.el); kb.el.style.height = "100%"; if (tall) s.kb.classList.add("tall"); s.once.push(() => kb.destroy()); const off = listen((e) => { kb.down(e.midi, e.type === "on"); if (e.type === "on") s.beat(); if (e.src === "mic") setTimeout(() => kb.down(e.midi, false), 250); }); s.once.push(off); return kb; }
-const every = (s, fn) => { const off = listen((e) => e.type === "on" && fn(e)); s.once.push(off); return off; };
-const timer = (s) => { const ids = new Set(); s.once.push(() => ids.forEach(clearTimeout)); return (f, ms) => { const id = setTimeout(() => { ids.delete(id); f(); }, ms); ids.add(id); return id; }; };
+export function board(s, lo, hi, tall) { const kb = keyboard({ ...fitRange(lo, hi, matchMedia("(max-width: 760px)").matches ? 14 : 24) }); put(s.kb, kb.el); kb.el.style.height = "100%"; if (tall) s.kb.classList.add("tall"); s.once.push(() => kb.destroy()); const off = listen((e) => { kb.down(e.midi, e.type === "on"); if (e.type === "on") s.beat(); if (e.src === "mic") setTimeout(() => kb.down(e.midi, false), 250); }); s.once.push(off); return kb; }
+export const every = (s, fn) => { const off = listen((e) => e.type === "on" && fn(e)); s.once.push(off); return off; };
+export const timer = (s) => { const ids = new Set(); s.once.push(() => ids.forEach(clearTimeout)); return (f, ms) => { const id = setTimeout(() => { ids.delete(id); f(); }, ms); ids.add(id); return id; }; };
 
 /* ---------- Картки з нотами ---------- */
 const SETS = { 1: [["R", "C4", "G4"]], 2: [["R", "C4", "G5"], ["L", "F3", "C4"]], 3: [["R", "C4", "G5"], ["L", "G2", "C4"]], 4: [["R", "A3", "A5"], ["L", "E2", "C4"]], 5: [["R", "A3", "C6", 1], ["L", "C2", "E4", 1]] };
@@ -76,11 +77,11 @@ export function rhythmDrill(s, { n = 4, two = false } = {}, done) {
 }
 
 /* ---------- Запитання з варіантами ---------- */
-export function choice(s, { q, opts, right, why, seq, quick }, done) {
-  s.clear(); s.kb.hidden = true; const go = timer(s), msg = h("p.msg"), hear = () => { muteFor(4); sequence(seq, { gap: 0.75 }); };
+export function choice(s, { q, opts, right, why, seq, quick, gap = 0.75, hear: own }, done) {
+  s.clear(); s.kb.hidden = true; const go = timer(s), msg = h("p.msg"), hear = own || (() => { muteFor(4); hush(); sequence(seq, { gap }); }), sound = seq || own;
   const bs = opts.map((o, i) => h("button.btn", { onclick: () => { s.beat(); bs.forEach((b) => { b.disabled = true; }); bs[right].classList.add("right"); if (i !== right) bs[i].classList.add("wrongo"); msg.className = `msg ${i === right ? "ok" : "bad"}`; msg.textContent = i === right ? "Так." : `Правильно: ${opts[right]}.`; const w = why && h("p", { style: { "text-align": "center", "margin-inline": "auto" } }, why); if (w) msg.after(w);
     if (quick || (i === right && !why)) go(() => done(i === right ? 1 : 0), i === right ? 550 : 1400); else put(s.tools, h("button.btn.main", { onclick: () => done(i === right ? 1 : 0) }, "Далі")); } }, o));
-  put(s.body, h("div.mid.stack.lg", h("p.big-q", q), seq ? h("div.row", { style: { "justify-content": "center" } }, h("button.btn", { onclick: hear }, icon("ear"), "Ще раз")) : null, h("div.opts", { style: { "margin-inline": "auto" } }, bs), msg)); if (seq) { load(); go(hear, 250); }
+  put(s.body, h("div.mid.stack.lg", h("p.big-q", q), sound ? h("div.row", { style: { "justify-content": "center" } }, h("button.btn", { onclick: hear }, icon("ear"), "Ще раз")) : null, h("div.opts", { style: { "margin-inline": "auto" } }, bs), msg)); if (sound) { load(); go(hear, 250); }
 }
 /** Повторити послідовність на клавішах. */
 export function echoTask(s, { seq, h: head = "Повтори на клавішах", hintFirst = true, tries = 2, silent = false }, done) {
@@ -134,9 +135,9 @@ export function mentalTask(s, { piece, from = 0, to } = {}, done) {
 const dayTurn = () => new Date().getDate();
 
 /* ---------- Окремий запуск із підсумком ---------- */
-const DR = { notes: ["Ноти на швидкість", notesDrill], rhythm: ["Ритм", rhythmDrill], ear: ["Слух", earDrill], chords: ["Акорди", chordDrill], sight: ["Читання з листа", sightDrill], mental: ["Гра подумки", mentalTask] };
+const DR = { notes: ["Ноти на швидкість", notesDrill], rhythm: ["Ритм", rhythmDrill], ear: ["Слух", earDrill], chords: ["Акорди", chordDrill], sight: ["Читання з листа", sightDrill], mental: ["Гра подумки", mentalTask], jam: ["Джем", (s, o, d) => jamTask(s, { skip: true, ...o }, d)], comp: ["Акомпанемент", (s, o, d) => jamTask(s, { mode: "comp", form: "two5", ...o }, d)], trade: ["Перекличка", tradeDrill], symbols: ["Знаки акордів", symbolDrill], jear: ["Джазовий слух", jazzEarDrill], tech: ["Гами й вправи", techDrill] };
 export function openDrill(kind, opt, exit) {
-  const [title, fn] = DR[kind], s = stage({ title, exit, dots: 1 }); if (kind === "mental") s.dots.hidden = true;
+  const [title, fn] = DR[kind], s = stage({ title, exit, dots: 1 }); if (["mental", "jam", "comp", "trade", "tech"].includes(kind)) s.dots.hidden = true;
   const run = () => fn(s, opt || {}, (r) => { track({ did: opt?.piece ? `mental:${opt.piece}` : kind, blocks: 1 }); s.clear(); s.kb.hidden = true; put(s.body, h("div.mid.panel.stack", { style: { "max-width": "560px" } }, h("h2", r.acc >= 0.9 ? "Дуже чисто" : r.acc >= 0.7 ? "Добре попрацював" : "Складно, і це нормально"), h("p", r.text), h("p.soft", r.acc >= 0.9 ? "Наступного разу завдання будуть трохи складніші." : r.acc >= 0.7 ? "Складність у самий раз: вчимося там, де виходить не все." : "Наступного разу почнемо з легшого."))); put(s.tools, h("button.btn", { onclick: run }, "Ще раз"), h("button.btn.main", { onclick: exit }, "Готово")); });
   run();
 }

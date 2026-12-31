@@ -23,6 +23,8 @@ export function engrave(score, { width = 900, scale = 1, hand = "both", from = 0
     for (const ev of score.hands[h]) if (ev.bar >= from && ev.bar <= to) for (const n of ev.notes) { const d = diatonic(n); hi = Math.max(hi, d); lo = Math.min(lo, d); }
     ext[h] = { up: (hi - TOP[h]) * S / 2 + (h === "R" && fingers ? 50 : 34), down: (TOP[h] - 8 - lo) * S / 2 + (h === "L" && fingers ? 52 : 34) };
   }
+  if (score.chg) ext[hands[0]].up += 21; // рядок для знаків акордів
+  const chW = (c) => c.ch.nice.length * 9.2 + 9;
   const yTop = {}; let y = 0;
   hands.forEach((h, i) => { y += i ? Math.max(ext[hands[0]].down, 20) + Math.max(ext[h].up - 14, 20) : ext[h].up; yTop[h] = y; y += 4 * S; });
   const sysH = y + ext[hands[hands.length - 1]].down;
@@ -35,9 +37,10 @@ export function engrave(score, { width = 900, scale = 1, hand = "both", from = 0
       const acc = ev.notes.some((n) => n.alter !== keyAlter(n.step, fifths)) ? 12.5 : 0;
       ticks.set(Math.round(ev.t), Math.max(ticks.get(Math.round(ev.t)) || 0, acc));
     }
-    const ts = [...ticks.keys()].sort((a, c) => a - c); let x = 0; const rel = {};
-    ts.forEach((t, i) => { x += ticks.get(t); rel[t] = x; const gap = (ts[i + 1] ?? bar.t + bar.len) - t; x += Math.max(15, 27 * (gap / Q) ** 0.62); });
-    bars.push({ b, w: x + 16, rel, bar });
+    const here = (score.chg || []).filter((c) => c.bar === b); for (const c of here) ticks.set(Math.round(c.t), ticks.get(Math.round(c.t)) || 0);
+    const ts = [...ticks.keys()].sort((a, c) => a - c); let x = 0, chEnd = 0; const rel = {};
+    ts.forEach((t, i) => { x += ticks.get(t); const c = here.find((q) => Math.round(q.t) === t); if (c) { x = Math.max(x, chEnd); chEnd = x + chW(c); } rel[t] = x; const gap = (ts[i + 1] ?? bar.t + bar.len) - t; x += Math.max(15, 27 * (gap / Q) ** 0.62); });
+    bars.push({ b, w: Math.max(x + 16, chEnd + 8), rel, bar });
   }
   // Рядки
   const systems = []; let row = [], used = 0;
@@ -67,6 +70,7 @@ export function engrave(score, { width = 900, scale = 1, hand = "both", from = 0
       for (let i = 0; i < Math.abs(fifths); i++) out.push(glyph(fifths > 0 ? G.sharp : G.flat, 40 + i * 10, yOf(h, order[i] - (h === "L" ? 14 : 0), oy), "acc"));
       if (!si) { const dg = (n) => [...String(n)].map((c) => String.fromCodePoint(0xe080 + Number(c))).join(""); out.push(glyph(dg(score.num), headW + 2, oy + yTop[h] + S), glyph(dg(score.den), headW + 2, oy + yTop[h] + 3 * S)); }
     }
+    if (!si && score.swing) out.push(`<text class="swg" x="4" y="${f1(oy + 14)}">Свінг</text>`);
     const y0 = oy + yTop[hands[0]], y1 = oy + yTop[hands[hands.length - 1]] + 4 * S;
     if (hands.length > 1) out.push(`<path class="brace" d="M4 ${f1(y0)}V${f1(y1)}"/>`);
     let bx = head;
@@ -74,6 +78,7 @@ export function engrave(score, { width = 900, scale = 1, hand = "both", from = 0
       const inner = br.w * k, x0 = bx + 6;
       const X = (t) => x0 + (br.rel[Math.round(t)] ?? 0) * ((inner - 10) / (br.w - 10)) + 4;
       out.push(`<rect class="mbar" data-bar="${br.b}" x="${f1(bx)}" y="${f1(y0 - 16)}" width="${f1(inner)}" height="${f1(y1 - y0 + 32)}"/>`);
+      for (const c of score.chg || []) if (c.bar === br.b) out.push(`<text class="chs" x="${f1(X(c.t))}" y="${f1(oy + 16)}">${c.ch.nice}</text>`);
       for (const h of hands) drawBar(h, br, X, bx, inner);
       bx += inner;
       const final = br.b === score.bars.length - 1;

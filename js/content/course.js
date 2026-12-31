@@ -3,6 +3,7 @@
 // echo (повторити на слух), quiz (запитання), notes (картки з нотами).
 // hints: 2 підсвічено клавіші, 1 лише після помилки, 0 без підказок.
 
+import { JAZZ_UNITS } from "./course-jazz.js";
 const U = [];
 const unit = (id, title, level, about, lessons) => U.push({ id, title, level, about, lessons: lessons.map((l, i) => ({ ...l, id: `${id}.${i + 1}`, unit: id, level })) });
 const say = (h, p, x = {}) => ({ t: "say", h, p, ...x });
@@ -206,8 +207,89 @@ unit("u10", "Велика класика", 6, "Справжні п'єси: Пе�
   ] },
 ]);
 
-export const UNITS = U;
-export const LESSONS = U.flatMap((u) => u.lessons);
-export const lessonById = Object.fromEntries(LESSONS.map((l) => [l.id, l]));
+unit("u11", "Українські пісні", 4, "Знайомі мелодії, що тренують руки не гірше за етюди.", [
+  { title: "Ой ходить сон", steps: [
+    say("Колискова на три", "Права рука співає, ліва тримає одну ноту на такт. Грай так тихо, як співають дитині.", { piece: "oyson" }),
+    play("Обидві руки", "oyson"), tempo("У темпі", "oyson", 66, { hints: 1, addPiece: "oyson" }),
+  ] },
+  { title: "Вербовая дощечка й обруч", steps: [
+    say("Дві веснянки", "Обидві побудовані з коротких зворотів, що повторюються. Знайди їх очима, і вчити доведеться вдвічі менше."),
+    play("Вербовая дощечка", "doshch"), tempo("У темпі", "doshch", 60, { hints: 1, addPiece: "doshch" }), play("Ой лопнув обруч", "obruch", { hints: 1 }), tempo("Обруч у темпі", "obruch", 72, { hints: 1, addPiece: "obruch" }),
+  ] },
+  { title: "Їхав козак за Дунай", steps: [
+    say("Бас і акорд", "Ліва рука чергує низьку ноту й дві вищі. Вивчи її окремо, доки не піде сама.", { piece: "kozak" }),
+    play("Ліва рука", "kozak", { hand: "L" }), play("Права рука", "kozak", { hand: "R", hints: 1 }), tempo("Разом, перша половина", "kozak", 56, { hints: 1, to: 7, addPiece: "kozak" }),
+  ] },
+  { title: "Червона калина", steps: [
+    say("Марш, що змінює розмір настрою", "Тут є чверті з крапкою й широкі октави в лівій. Маленькій руці вистачить нижньої ноти.", { piece: "kalyna" }),
+    play("Права рука", "kalyna", { hand: "R", hints: 1 }), play("Обидві руки, початок", "kalyna", { hints: 1, to: 7 }), tempo("У темпі", "kalyna", 72, { hints: 1, addPiece: "kalyna" }),
+  ] },
+]);
+
+unit("u12", "Пісні за акордами", 5, "Літери над нотами замість лівої руки: як акомпанувати будь-якій пісні.", [
+  { title: "Читати літери", steps: [
+    say("C, Am, F, G", "Велика літера: мажор. Мала «m» поруч: мінор. C до, D ре, E мі, F фа, G соль, A ля, B сі. Так записані майже всі пісні в інтернеті."),
+    find("Am: ля, до, мі", [57, 60, 64], { chord: true, show: true }), find("F: фа, ля, до", [53, 57, 60], { chord: true, show: true }), find("G: соль, сі, ре", [55, 59, 62], { chord: true }), { t: "sym", h: "Збери за знаком", level: 2, n: 6 },
+  ] },
+  { title: "Чотири акорди", steps: [
+    say("Коло, що годиться сотням пісень", "C, G, Am, F. Ліва грає один бас, права акорд. Бери найближче обернення, щоб не стрибати.", { def: { tempo: 84, band: "pop", chords: "C | G | Am | F", R: "[C4 E4 G4]w | [B3 D4 G4]w | [C4 E4 A4]w | [C4 F4 A4]w", L: "C3w | G2w | A2w | F2w" } }),
+    play("Повільно", { tempo: 84, R: "[C4:1 E4:3 G4:5]w | [B3:1 D4:2 G4:5]w | [C4:1 E4:3 A4:5]w | [C4:1 F4:3 A4:5]w", L: "C3w:1 | G2w:4 | A2w:3 | F2w:5" }), tempo("Із бендом", { tempo: 84, band: "pop", chords: "C | G | Am | F", R: "[C4:1 E4:3 G4:5]h [C4 E4 G4] | [B3:1 D4:2 G4:5]h [B3 D4 G4] | [C4:1 E4:3 A4:5]h [C4 E4 A4] | [C4:1 F4:3 A4:5]h [C4 F4 A4]", L: "C3w:1 | G2w:4 | A2w:3 | F2w:5" }, 72, { hints: 1 }),
+    { t: "jam", h: "Акомпануй сам", p: "Бас і ударні грають коло. Твої акорди.", form: "pop", mode: "comp", guide: "voicing", cho: 3 },
+  ] },
+  { title: "Своя мелодія", steps: [
+    say("Перша імпровізація", "Над цим колом білі клавіші не сперечаються з гармонією. Найспокійніше звучать ноти самого акорду."),
+    { t: "jam", h: "Пограй мелодію", p: "Підсвічено ноти поточного акорду. Почни з довгих.", form: "pop", guide: "chord", cho: 3 },
+  ] },
+]);
+
+unit("u13", "Рівні пальці", 5, "Гами, арпеджіо й Ганон з драбинкою темпу.", [
+  { title: "Гама двома руками", steps: [
+    say("Пальці сходяться не разом", "У до мажорі права підкладає великий після третього пальця, ліва перекладає третій після великого. Руки роблять це в різний час, тому спершу окремо."),
+    play("Права", { tech: ["scale", "C", "R"] }, { hints: 1 }), play("Ліва", { tech: ["scale", "C", "L"] }, { hints: 1 }), tempo("Разом", { tech: ["scale", "C", "both"] }, 50, { hints: 1 }),
+  ] },
+  { title: "Арпеджіо", steps: [
+    say("Акорд на дві октави", "Кисть веде руку вбік, великий палець проходить під долонею. Без поштовху ліктем."),
+    play("До мажор, права", { tech: ["arp", "C", "R"] }, { hints: 1 }), play("Ліва", { tech: ["arp", "C", "L"] }, { hints: 1 }), tempo("Разом", { tech: ["arp", "C", "both"] }, 50, { hints: 1 }),
+  ] },
+  { title: "Перша вправа Ганона", steps: [
+    say("Сила в рівності", "Вправа корисна, лише коли слухаєш, чи однаково звучать усі пальці. Дві-три хвилини, не більше. Якщо рука втомилась, зупинись."),
+    play("Права", { tech: ["hanon", "C", "R"] }, { hints: 1, to: 5 }), tempo("Обидві руки", { tech: ["hanon", "C", "both"] }, 54, { hints: 1, to: 5 }),
+  ] },
+]);
+
+unit("u14", "Синкопа й регтайм", 6, "Від маршу до Джопліна: місток до джазу.", [
+  { title: "Між долями", steps: [
+    say("Ліва йде, права стрибає", "У регтаймі ліва рука рівно крокує, а наголоси правої потрапляють між її кроки.", { def: { time: "2/4", tempo: 66, R: "E4s C5e E4s C5e E4s C5~ | C5q rq", L: "C3e [E3 G3 C4] G2 [E3 G3 C4] | C3 [E3 G3 C4] C3q" } }),
+    rhythm("Простукай двома руками", { time: "2/4", tempo: 56, R: "B4s Be Bs Be Bs B~ | B4q rq | B4s Be Bs Be Bs B~ | B4q rq", L: "D3e D3 D3 D3 | D3 D3 D3q | D3e D3 D3 D3 | D3 D3 D3q" }),
+    play("Артист естради, вступ і перші такти", "entertainer", { hand: "R", hints: 1, to: 8 }),
+  ] },
+  { title: "Артист естради", steps: [
+    say("Грай повільно", "Сам Джоплін писав на нотах: регтайм не грають швидко. Чистий повільний темп звучить краще за брудний швидкий."),
+    play("Ліва рука", "entertainer", { hand: "L", hints: 1, from: 4, to: 11 }), play("Разом", "entertainer", { hints: 1, from: 4, to: 7 }), tempo("У темпі", "entertainer", 40, { hints: 1, from: 4, to: 7, addPiece: "entertainer" }),
+  ] },
+]);
+
+unit("u15", "Романтики", 7, "Чайковський, Шопен, Бургмюллер: співати на роялі.", [
+  { title: "Старовинна французька пісенька", steps: [
+    say("Одна мелодія, тихий бас", "Права рука співає одним диханням, ліва майже не ворушиться.", { piece: "oldfrench" }),
+    play("Перша половина", "oldfrench", { hints: 1, to: 15 }), tempo("У темпі", "oldfrench", 54, { hints: 1, to: 15, addPiece: "oldfrench" }),
+  ] },
+  { title: "Прелюдія ля мажор", steps: [
+    say("Шістнадцять тактів", "Одна з найкоротших п'єс Шопена. Бас на «раз», далі два м'які акорди. Педаль міняй на кожен бас.", { piece: "chopin7" }),
+    play("Повільно, перші вісім", "chopin7", { hints: 1, to: 7 }), tempo("У темпі", "chopin7", 60, { hints: 1, to: 7, addPiece: "chopin7" }),
+  ] },
+  { title: "Арабеска", steps: [
+    say("Легкі шістнадцяті", "П'ять нот на один рух кисті. Не бий кожну окремо.", { piece: "arabesque" }),
+    play("Перші десять тактів", "arabesque", { hints: 1, to: 9 }), tempo("У темпі", "arabesque", 66, { hints: 1, to: 9, addPiece: "arabesque" }),
+  ] },
+]);
+
+/** Основи впорядковано за складністю; джаз іде окремою доріжкою. */
+export const UNITS = [...U].sort((a, b) => a.level - b.level);
+export { JAZZ_UNITS };
+export const LESSONS = UNITS.flatMap((u) => u.lessons);
+export const JAZZ = JAZZ_UNITS.flatMap((u) => u.lessons);
+export const lessonById = Object.fromEntries([...LESSONS, ...JAZZ].map((l) => [l.id, l]));
 /** Звідки почати після діагностики. */
-export const startUnit = (level) => [...U].sort((a, b) => a.level - b.level).find((u) => u.level >= Math.floor(level + 0.3)) || U[U.length - 1];
+export const startUnit = (level) => [...U].sort((a, b) => a.level - b.level).find((u) => u.level >= Math.floor(level + 0.3)) || UNITS[UNITS.length - 1];
+export const startJazz = (level) => [...JAZZ_UNITS].reverse().find((u) => u.level <= Math.max(1, level + 0.3)) || JAZZ_UNITS[0];

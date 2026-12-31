@@ -7,6 +7,8 @@ import { engrave } from "../core/engrave.js";
 import { select, Q } from "../core/score.js";
 import { WaitMatcher, judge } from "../core/evaluate.js";
 import { audio, heard, note, click, hush, load } from "../audio/sound.js";
+import { playBand } from "../audio/band.js";
+import { bandFor } from "../core/jazz.js";
 import { listen, expect, input, muteFor, unmute } from "../audio/input.js";
 import { local } from "../core/store.js";
 
@@ -51,13 +53,16 @@ export class Run {
     const sys = this.g.systems[a.s]; this.cur.setAttribute("x", x - 6); this.cur.setAttribute("y", sys.y); this.cur.classList.add("on");
     if (this.sys !== a.s) { this.sys = a.s; const box = this.paper.closest(".s-body") || this.paper, r = this.svg.getBoundingClientRect(), y = r.top + sys.y * this.g.scale, br = box.getBoundingClientRect(); if (y < br.top || y + sys.h * this.g.scale > br.bottom) box.scrollBy({ top: y - br.top - 10, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
   }
+  /** Супровід є в п'єсах зі знаками акордів. Мікрофон чув би його з динаміка, тому там він лише для навушників. */
+  get hasBand() { return !!this.o.score.chg && !!this.o.score.band && local.band !== false && (input.source !== "mic" || !!local.phones); }
+  band(t0, k, live) { if (!this.hasBand) return false; const own = live && this.o.score.usesL && this.o.hand !== "R"; playBand(bandFor(this.o.score, this.o, { comp: !own }), { t0, spb: k * Q }); return true; }
   later(fn, s) { const id = setTimeout(() => { this.timers.delete(id); fn(); }, Math.max(0, s * 1000)); this.timers.add(id); return id; }
   stop(silent) { this.state = "idle"; for (const t of this.timers) clearTimeout(t); this.timers.clear(); cancelAnimationFrame(this.raf); if (silent !== "keep") hush(); this.cur?.classList.remove("on"); this.kb.clear(); this.sys = null; expect([]); }
 
   /* ---------- приклад ---------- */
   demo(bpm, done) {
     this.stop(); this.wipe(); this.state = "demo"; const ctx = audio(), sel = select(this.o.score, this.o), k = 60 / bpm / Q, t0 = ctx.currentTime + 0.25, len = (sel.end - sel.t0) * k;
-    muteFor(len + 0.5);
+    muteFor(len + 0.5); this.band(t0, k, true);
     for (const st of sel.steps) for (const n of st.notes) { const at = t0 + (st.t - sel.t0) * k; note(n.midi, { at, dur: n.d * k * 0.96, vel: n.hand === "L" ? 0.5 : 0.72 }); this.later(() => { this.kb.ensure([n.midi]); this.kb.mark(n.midi, n.hand === "L" ? "hL" : "hR"); }, at - ctx.currentTime); this.later(() => this.kb.mark(n.midi, null), at - ctx.currentTime + n.d * k * 0.9); }
     this.anim(t0, sel, k, () => { this.stop("keep"); done?.(); });
   }
@@ -80,8 +85,9 @@ export class Run {
     const beat = s.den === 8 ? (s.num % 3 ? Q / 2 : s.num === 3 ? Q / 2 : Q * 1.5) : Q * (4 / s.den), n = Math.round(s.barLen / beat), firstBar = s.bars[this.o.from], short = this.o.from === 0 && s.pickup ? s.barLen - s.pickup : 0;
     const count = s.barLen + short, tA = ctx.currentTime + 0.35, t0 = (this.t0 = tA + count * k); this.bpm = bpm; this.played = []; this.offs = []; this.state = "tempo";
     // метроном: вступ завжди, далі за бажанням
+    const band = this.band(t0, k, true), four = !!s.swing && s.num === 4; // у свінгу метроном стукає на другу й четверту
     const total = count + (sel.end - sel.t0), sub = s.den === 8 && s.num % 3 === 0 && s.num > 3 ? 3 : 0;
-    for (let i = 0; i * beat < total - 1; i++) { const at = tA + i * beat * k, intro = i * beat < count - 1; if (intro || (this.o.click && local.click)) { click(at, i % n === 0); if (sub && intro) for (let j = 1; j < sub; j++) click(at + (j * beat * k) / sub, false); } if (intro) this.later(() => cb.count?.((i % n) + 1, n), at - ctx.currentTime); }
+    for (let i = 0; i * beat < total - 1; i++) { const at = tA + i * beat * k, intro = i * beat < count - 1; if (intro || (!band && this.o.click && local.click && (!four || (i % n) % 2))) { click(at, i % n === 0); if (sub && intro) for (let j = 1; j < sub; j++) click(at + (j * beat * k) / sub, false); } if (intro) this.later(() => cb.count?.((i % n) + 1, n), at - ctx.currentTime); }
     this.later(() => cb.count?.(0), t0 - ctx.currentTime);
     if (echoHand && input.source !== "mic") for (const st of s.steps) if (st.t >= sel.t0 - 1 && st.t < sel.end - 1) for (const x of st.notes) if (this.o.hand !== "both" && x.hand !== this.o.hand) note(x.midi, { at: t0 + (st.t - sel.t0) * k, dur: x.d * k * 0.95, vel: 0.4 });
     this.anim(t0, sel, k, () => {});
@@ -92,14 +98,21 @@ export class Run {
     this.later(() => this.finish(), t0 - ctx.currentTime + (sel.end - sel.t0) * k + (input.source === "mic" ? 0.45 : 0.25));
     return firstBar;
   }
+  /** Програти щойно зігране в темпі, разом із супроводом, якщо він був. */
+  get canReplay() { return this.state === "idle" && !!this.tape?.length; }
+  replay(done) {
+    if (!this.canReplay) return; const tape = this.tape, bpm = this.bpm, k = 60 / bpm / Q, ctx = audio(), t0 = ctx.currentTime + 0.25, sel = this.sel; hush(); this.state = "demo"; muteFor((sel.end - sel.t0) * k + 0.5); this.band(t0, k, true);
+    for (const n of tape) note(n.midi, { at: t0 + n.t, dur: n.d, vel: n.v }); this.anim(t0, sel, k, () => { this.stop("keep"); done?.(); });
+  }
   finish() {
     if (this.state !== "tempo") return; const mic = input.source === "mic", shift = (local.micLag || 0) / 1000;
-    const pl = this.played.map((p) => ({ midi: p.midi, t: p.t - this.t0 - (p.src === "mic" ? shift : 0) }));
+    const pl = this.played.map((p) => ({ midi: p.midi, vel: p.vel, t: p.t - this.t0 - (p.src === "mic" ? shift : 0) }));
     // той самий удар мікрофон може віддати двічі
     const uniq = pl.filter((p, i) => !pl.slice(0, i).some((q) => q.midi === p.midi && p.t - q.t < 0.09));
     // мікрофон може вдруге «почути» ноту, яка ще тримається: це не зайва нота
     const at = (st) => (st.t - this.sel.t0) * this.k, own = (m) => this.sel.steps.flatMap((st) => st.notes.filter((n) => n.midi === m).map((n) => [at(st), n.d * this.k])), again = (p) => { const o = own(p.midi); return o.some(([a, d]) => p.t > a + 0.2 && p.t < a + d + 0.2) && !o.some(([a]) => Math.abs(p.t - a) < 0.35); };
     const rep = judge(this.sel, mic ? uniq.filter((p) => !again(p)) : uniq, { bpm: this.bpm, offs: mic ? null : this.offs.map((o) => ({ midi: o.midi, t: o.t - this.t0 })), debias: mic });
+    this.tape = uniq.filter((p) => p.t > -0.5).map((p) => { const off = mic ? null : this.offs.map((o) => ({ midi: o.midi, t: o.t - this.t0 })).find((o) => o.midi === p.midi && o.t > p.t), w = this.sel.steps.flatMap((st) => st.notes.filter((n) => n.midi === p.midi).map((n) => [Math.abs(at(st) - p.t), n.d * this.k])).sort((a, b) => a[0] - b[0])[0]; return { midi: p.midi, t: p.t, d: Math.max(0.1, off ? off.t - p.t : w && w[0] < 0.4 ? w[1] : 0.4), v: p.vel ?? 0.7 }; });
     this.stop("keep"); this.review(rep); this.cb.done?.(rep);
   }
   review(rep) {

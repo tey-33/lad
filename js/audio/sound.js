@@ -3,7 +3,7 @@
 import { mod } from "../core/theory.js";
 
 const NAMES = { 0: "C", 3: "Ds", 6: "Fs", 9: "A" };
-export const snd = { ctx: null, ready: false, vol: 1, bank: new Map(), live: new Map(), loading: null };
+export const snd = { ctx: null, ready: false, vol: 1, bank: new Map(), live: new Map(), loading: null, band: null };
 const BASE = new URL("../../assets/piano/", import.meta.url).href;
 
 export function audio() {
@@ -47,7 +47,7 @@ export function note(m, { at = 0, dur = 1.2, vel = 0.7, id = null } = {}) {
 }
 const voices = new Set();
 export const release = (id) => { snd.live.get(id)?.stop(); snd.live.delete(id); };
-export function hush() { for (const v of voices) v.stop(); voices.clear(); snd.live.clear(); if (snd.click) { const ctx = snd.ctx; snd.click.disconnect(); snd.click = ctx.createGain(); snd.click.connect(ctx.destination); } }
+export function hush() { snd.band?.(); snd.band = null; for (const v of voices) v.stop(); voices.clear(); snd.live.clear(); if (snd.click) { const ctx = snd.ctx; snd.click.disconnect(); snd.click = ctx.createGain(); snd.click.connect(ctx.destination); } }
 
 export function click(at, strong) {
   const ctx = audio(), o = ctx.createOscillator(), g = ctx.createGain(), t = Math.max(at, ctx.currentTime);

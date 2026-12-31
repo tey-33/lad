@@ -7,7 +7,7 @@ const ls = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } c
 
 export const device = (() => { let d = ls.get(DEV); if (!d) { d = (/iPhone|iPad|Android/i.test(navigator.userAgent) ? "phone" : "pc") + "-" + Math.random().toString(36).slice(2, 8); ls.set(DEV, d); } return d; })();
 export let S = Object.assign(fresh(), ls.get(KEY) || {});
-export const local = Object.assign({ theme: "auto", names: "ua", click: true, sens: 1, micLag: 0 }, ls.get(LOCAL) || {}); // лише цей пристрій
+export const local = Object.assign({ theme: "auto", names: "ua", click: true, sens: 1, micLag: 0, band: true, phones: false }, ls.get(LOCAL) || {}); // лише цей пристрій
 export const saveLocal = () => ls.set(LOCAL, local);
 
 const subs = new Set(); export const onStore = (f) => { subs.add(f); return () => subs.delete(f); };

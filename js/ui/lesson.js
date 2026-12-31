@@ -3,7 +3,7 @@ import { h, put, icon, pct } from "./dom.js";
 import { stage, resultCard, doneNotes, reveal } from "./stage.js";
 import { Run, paperOf } from "./run.js";
 import { keyboard, fitRange } from "./keyboard.js";
-import { lessonById, LESSONS } from "../content/course.js";
+import { lessonById, LESSONS, JAZZ } from "../content/course.js";
 import { parseScore } from "../core/score.js";
 import { rng } from "../core/theory.js";
 import { weakSpot } from "../core/evaluate.js";
@@ -13,9 +13,11 @@ import { review } from "../core/srs.js";
 import { getScore } from "./repo.js";
 import { patchPiece, piece, runCoach } from "./practice.js";
 import { choice, echoTask, buildTask, notesDrill, rhythmTask, earDrill, sightTask, mentalTask } from "./drills.js";
-import { sequence, load, note } from "../audio/sound.js";
+import { jamTask, tradeTask, symbolDrill, jazzEarDrill, techScore } from "./jazz.js";
+import { bandFor } from "../core/jazz.js"; import { playBand } from "../audio/band.js"; 
+import { audio, hush, sequence, load, note } from "../audio/sound.js";
 
-const scoreOf = (d) => (typeof d === "string" ? getScore(d) : parseScore({ id: "x", title: "Вправа", tempo: 72, ...d }));
+export const scoreOf = (d) => (typeof d === "string" ? getScore(d) : d.tech ? techScore(...d.tech) : parseScore({ id: "x", title: "Вправа", tempo: 72, ...d }));
 
 export function openLesson(id, exit) {
   const L = lessonById[id]; if (!L) return exit(); const s = stage({ title: L.title, exit, dots: L.steps.length }), res = []; let i = Math.min(S.lessons[id]?.done ? 0 : S.lessons[id]?.at || 0, L.steps.length - 1);
@@ -28,6 +30,8 @@ export function openLesson(id, exit) {
     if (x.t === "rhythm") return rhythmTask(s, { score: scoreOf(x.def), h: x.h }, (r) => { nudge(S, "rhythm", L.level, r.acc); next(r.acc); });
     if (x.t === "find") return buildTask(s, x.any ? { q: x.q, answer: [x.keys[0]], anyOct: true, show: x.show } : { q: x.q, answer: x.keys, anyOct: !!x.chord, bass: false, show: x.show }, next, { strict: !x.any });
     if (x.t === "ear") return earDrill(s, { n: x.n || 5, level: x.level }, (r) => { s.setDots(L.steps.length, i); next(r.acc); });
+    if (x.t === "jam") return jamTask(s, { lock: true, ...x }, (r) => next(Math.max(0.6, r.acc))); if (x.t === "trade") return tradeTask(s, x, (r) => next(r.acc));
+    if (x.t === "sym") return symbolDrill(s, x, (r) => { s.setDots(L.steps.length, i); next(r.acc); }); if (x.t === "jear") return jazzEarDrill(s, x, (r) => { s.setDots(L.steps.length, i); next(r.acc); });
     if (x.t === "sight") return sightTask(s, { level: x.level, h: x.h }, (r) => next(r.acc)); if (x.t === "mental") return mentalTask(s, x, (r) => next(r.acc));
     return playStep(x);
   };
@@ -35,7 +39,7 @@ export function openLesson(id, exit) {
     s.clear(); const sc = x.def ? scoreOf(x.def) : x.piece ? getScore(x.piece) : null, kids = [h("h2", x.h), h("p", x.p)];
     if (sc) kids.push(paperOf(sc)); put(s.body, h("div.mid.stack.lg", { style: { "max-width": x.piece ? "1080px" : "720px" } }, kids));
     let kb; if (x.keys) { kb = keyboard(fitRange(Math.min(...x.keys), Math.max(...x.keys), matchMedia("(max-width: 760px)").matches ? 14 : 24)); put(s.kb, kb.el); kb.el.style.height = "100%"; x.keys.forEach((m, j) => kb.mark(m, "hR", x.fing?.[j])); s.once.push(() => kb.destroy()); } else s.kb.hidden = true;
-    const hear = () => { if (sc) { const k = 60 / sc.tempo / 480, t = 0.1; load(); import("../audio/sound.js").then(({ audio }) => { const c = audio().currentTime + t; sc.steps.filter((st) => st.t * k < 16).forEach((st) => st.notes.forEach((n) => note(n.midi, { at: c + st.t * k, dur: n.d * k * 0.95, vel: n.hand === "L" ? 0.45 : 0.7 }))); }); } else sequence(x.keys.map((m) => [m]), { gap: 0.5 }); };
+    const hear = () => { if (sc) { const k = 60 / sc.tempo / 480, t = 0.15; hush(); load(); if (sc.chg && sc.band) playBand(bandFor(sc, { to: Math.min(sc.bars.length - 1, Math.ceil(16 / k / sc.barLen) - 1) }, { comp: !sc.usesL }), { t0: audio().currentTime + t, spb: k * 480 }); { const c = audio().currentTime + t; sc.steps.filter((st) => st.t * k < 16).forEach((st) => st.notes.forEach((n) => note(n.midi, { at: c + st.t * k, dur: n.d * k * 0.95, vel: n.hand === "L" ? 0.45 : 0.7 }))); } } else sequence(x.keys.map((m) => [m]), { gap: 0.5 }); };
     put(s.tools, sc || x.keys ? h("button.btn", { onclick: hear }, icon("ear"), "Послухати") : null, h("button.btn.main", { onclick: () => next() }, "Зрозуміло"));
   };
   const playStep = (x) => {
@@ -55,7 +59,7 @@ export function openLesson(id, exit) {
   };
   const end = () => {
     const graded = res.filter((_, j) => L.steps[j]?.t !== "say"), acc = graded.length ? graded.reduce((a, b) => a + (b ?? 1), 0) / graded.length : 1; save1({ done: Date.now(), at: 0, acc: Math.max(S.lessons[id]?.acc || 0, acc) }); track({ did: `lesson:${id}`, blocks: 1 });
-    s.clear(); s.kb.hidden = true; s.setDots(L.steps.length, L.steps.length); const nx = LESSONS[LESSONS.indexOf(L) + 1], pc = L.steps.find((x) => x.addPiece)?.addPiece, bad = L.steps.map((x, j) => [x, j]).filter(([x, j]) => x.t !== "say" && (res[j] ?? 1) < 0.7);
+    s.clear(); s.kb.hidden = true; s.setDots(L.steps.length, L.steps.length); const path = L.jazz ? JAZZ : LESSONS, nx = path[path.indexOf(L) + 1], pc = L.steps.find((x) => x.addPiece)?.addPiece, bad = L.steps.map((x, j) => [x, j]).filter(([x, j]) => x.t !== "say" && (res[j] ?? 1) < 0.7);
     put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", "Урок пройдено"), h("p", `Точність уроку ${pct(acc)}.`), pc ? h("p", `«${getScore(pc).title}» додано до твоїх творів. Завтра план запропонує зіграти її на холодну.`) : null, bad.length ? h("p.soft", `Варто повторити: ${bad.map(([x]) => (x.h || x.q).toLowerCase()).slice(0, 3).join("; ")}.`) : null));
     put(s.tools, bad.length ? h("button.btn", { onclick: () => { i = bad[0][1]; step(); } }, "Повторити слабке") : null, nx ? h("button.btn", { onclick: () => openLesson(nx.id, exit) }, `Далі: ${nx.title}`) : null, h("button.btn.main", { onclick: exit }, "Готово"));
   };

@@ -5,7 +5,7 @@ import { dayKey, dayNum, DAY } from "./srs.js";
 
 export const VERSION = 1;
 export const SKILLS = ["reading", "rhythm", "ear", "harmony", "play", "memory"];
-export const SKILL_UA = { reading: "Читання нот", rhythm: "Ритм", ear: "Слух", harmony: "Акорди й тональності", play: "Гра в темпі", memory: "Музична пам'ять" };
+export const SKILL_UA = { reading: "Читання нот", rhythm: "Ритм", ear: "Слух", harmony: "Акорди й тональності", play: "Гра в темпі", memory: "Музична пам'ять", jazz: "Джаз" }; // джаз додатковий: на загальний рівень не впливає
 
 export const fresh = () => ({ v: VERSION, epoch: 0, prefs: {}, skills: {}, cards: {}, lessons: {}, pieces: {}, tests: {}, days: {}, imports: {} });
 

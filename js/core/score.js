@@ -5,6 +5,7 @@
 //   тривалості: w h q e s x, крапка «.», тріоль «t»
 
 import { parsePitch, parseKey, spell, mod } from "./theory.js";
+import { parseChanges, swingFrac } from "./jazz.js";
 
 export const Q = 480;
 export const BASE = { w: 1920, h: 960, q: 480, e: 240, s: 120, x: 60 };
@@ -108,6 +109,11 @@ export function finish(s) {
   }
   s.steps = [...map.values()].sort((a, b) => a.t - b.t);
   s.steps.forEach((st, i) => { st.i = i; });
+  if (s.chords) s.chg = parseChanges(s.chords, s.bars);
+  if (s.swing) { // у нотах рівні вісімки, звучить довга й коротка: зсуваємо лише час гри
+    s.frac = swingFrac(s.tempo); const sw = (t) => (Math.abs(mod(t - s.pickup, Q) - Q / 2) < 1 ? t + (s.frac - 0.5) * Q : t);
+    for (const st of s.steps) { const t = sw(st.t); for (const n of st.notes) n.d = sw(st.t + n.d) - t; st.t = t; }
+  }
   const all = s.steps.flatMap((x) => x.notes.map((n) => n.midi));
   s.lo = Math.min(...all); s.hi = Math.max(...all);
   s.usesR = s.hands.R.some((e) => !e.rest); s.usesL = s.hands.L.some((e) => !e.rest);
@@ -144,7 +150,7 @@ export function fromNotes(meta, raw) {
     for (const n of ns) { const k = Math.round(n.t); if (!on.has(k)) on.set(k, []); if (!on.get(k).some((x) => x.midi === n.midi)) on.get(k).push(n); }
     const times = [...on.keys()].sort((a, b) => a - b);
     const barEnd = (t) => (pickup && t < pickup - 0.5 ? pickup : pickup + (Math.floor((t - pickup + 0.5) / barLen) + 1) * barLen);
-    const fillRest = (a, b) => { for (let t = a; t < b - 1;) { const stop = Math.min(b, barEnd(t)); for (const d of split(stop - t)) { hands[h].push({ t, d: durTicks(d), dur: d, hand: h, notes: [], rest: true, tie: false }); t += durTicks(d); } } };
+    const fillRest = (a, b) => { for (let t = a; t < b - 1;) { const stop = Math.min(b, barEnd(t)); for (const d of split(stop - t)) { hands[h].push({ t, d: durTicks(d), dur: d, hand: h, notes: [], rest: true, tie: false }); t += durTicks(d); } t = Math.max(t, stop); } }; // залишок, коротший за найдрібнішу паузу, пропускаємо
     let cur = 0;
     times.forEach((t, i) => {
       if (t > cur + 1) fillRest(cur, t);

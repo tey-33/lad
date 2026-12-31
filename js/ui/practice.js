@@ -6,7 +6,7 @@ import { weakSpot, PassageCoach } from "../core/evaluate.js";
 import { review, dayNum } from "../core/srs.js";
 import { nudge } from "../core/state.js";
 import { pieceStage } from "../core/plan.js";
-import { S, save, track, local } from "../core/store.js";
+import { S, save, saveLocal, track, local } from "../core/store.js";
 import { getScore, metaOf } from "./repo.js";
 import { input } from "../audio/input.js";
 
@@ -45,7 +45,7 @@ export function openPiece(id, { cold = false, exit, onDone } = {}) {
       if (whole) { p[k] = Math.max(p[k] || 0, rep.score); if (rep.mode === "tempo" && k === "both") { if (rep.score >= 0.85) p.tempo = Math.max(p.tempo || 0, st.bpm / score.tempo); if (rep.score >= 0.88 && st.bpm >= score.tempo * 0.95 && st.hints === 0) p.solo = true; if (st.hints === 0) nudge(S, "play", meta.level, rep.score * Math.min(1, st.bpm / score.tempo)); } }
       p.last = Date.now(); if (whole && k === "both" && !p.card && rep.score > 0.6) p.card = review(null, 2);
       patchPiece(id, p); track({ did: `piece:${id}` });
-      const act = [w ? h("button.btn.main", { onclick: () => coach(w) }, w.from === w.to ? `Відпрацювати такт ${w.from + 1}` : `Відпрацювати такти ${w.from + 1}–${w.to + 1}`) : null, nextBtn(rep, whole), h("button.btn", { onclick: go }, "Ще раз")];
+      const act = [w ? h("button.btn.main", { onclick: () => coach(w) }, w.from === w.to ? `Відпрацювати такт ${w.from + 1}` : `Відпрацювати такти ${w.from + 1}–${w.to + 1}`) : null, nextBtn(rep, whole), h("button.btn", { onclick: go }, "Ще раз"), rep.mode === "tempo" && run.tape?.length ? h("button.btn", { onclick: () => { if (run.state !== "idle") { run.stop(); return drawTools(); } run.replay(drawTools); drawTools(); } }, icon("ear"), "Послухати себе") : null];
       put(out, resultCard(rep, { extra: h("div.row", act) })); say(""); drawTools(); reveal(out); onDone?.(rep);
     };
     const nextBtn = (rep, whole) => {
@@ -61,7 +61,8 @@ export function openPiece(id, { cold = false, exit, onDone } = {}) {
           two ? opt("Рука", seg([["L", "Ліва"], ["both", "Обидві"], ["R", "Права"]], st.hand, (v) => { st.hand = v; run.set({ hand: v }); }, "Рука")) : null,
           opt("Режим", seg([["wait", "Чекає на мене"], ["tempo", "У темпі"]], st.mode, (v) => { st.mode = v; if (v === "tempo" && st.hints === 2) st.hints = 1; redraw(); }, "Режим")),
           st.mode === "tempo" ? tempoCtl(() => st.bpm, (v) => { st.bpm = v; }, Math.max(160, Math.round(score.tempo * 1.3))) : null,
-          opt("Підказки", seg([[2, "Підказки"], [1, "Після помилки"], [0, "Без них"]], st.hints, (v) => { st.hints = v; run.set({ hints: v, fingers: v > 0 }); }, "Підказки"))];
+          opt("Підказки", seg([[2, "Підказки"], [1, "Після помилки"], [0, "Без них"]], st.hints, (v) => { st.hints = v; run.set({ hints: v, fingers: v > 0 }); }, "Підказки")),
+          score.chg ? opt("Супровід", seg([[true, "З бендом"], [false, "Сам"]], local.band !== false, (v) => { local.band = v; saveLocal(); if (v && input.source === "mic" && !local.phones) toast("Мікрофон чує бенд із динаміка. Надягни навушники й увімкни їх у налаштуваннях.", 5000); }, "Супровід")) : null];
       const opt = (t, c) => (small ? h("div.stack", { style: { gap: "6px" } }, h("span.soft.small", t), c) : c), box = h("div.stack.lg"), redraw = () => { if (small) put(box, opts()); drawTools(); };
       const open = () => { put(box, opts()); const d = dialog("Як грати", box, h("button.btn.main", { onclick: () => d.close() }, "Готово")); d.addEventListener("close", drawTools); };
       put(s.tools, h("button.btn.main", { onclick: go }, icon(busy ? "stop" : "play"), busy ? "Стоп" : "Грати"),

@@ -2,6 +2,8 @@
 // level: 1…8 у тій самій шкалі, що й діагностика.
 
 import { parseScore } from "../core/score.js";
+import { SONGS } from "./songs.js";
+import { CLASSICS } from "./classics.js";
 
 const D = [];
 const P = (id, title, by, level, o) => D.push({ id, title, by, level, ...o });
@@ -38,6 +40,9 @@ function bach(ch) {
 function gymn(n) { return Array.from({ length: n }, (_, i) => (i % 2 ? "D2q:5 [A3:3 C#4:2 F#4:1]h" : "G2q:5 [B3:4 D4:2 F#4:1]h")).join(" | "); }
 function trip(bars) { return bars.map((b) => { const o = []; for (let i = 0; i < b.length; i += 2) for (let k = 0; k < b[i + 1]; k++) o.push(b[i].split(" ").map((n, j) => (j ? n : n + "et")).join(" ")); return o.join(" "); }).join(" | "); }
 
+// Джазові «Святі»: та сама мелодія, але зі свінгом і супроводом
+const saints = D.find((d) => d.id === "saints");
+D.push(...SONGS, ...CLASSICS);
 export const PIECES = D;
 export const byId = Object.fromEntries(D.map((d) => [d.id, d]));
 const cache = new Map();

@@ -1,0 +1,33 @@
+import { h, put, icon, $ } from "./ui/dom.js";
+import { onStore, autoSync, sync, local, S } from "./core/store.js";
+import { startMidi, onInputChange, setSens } from "./audio/input.js";
+import { closeStage, chip, sourceDialog, liveStage } from "./ui/stage.js";
+import * as V from "./ui/views.js";
+import { openLesson } from "./ui/lesson.js";
+import { openPiece } from "./ui/practice.js";
+import { openAssessment } from "./ui/assessment.js";
+
+const NAV = [["", "Сьогодні", "today"], ["course", "Курс", "course"], ["pieces", "Твори", "music"], ["drills", "Тренажери", "drill"], ["progress", "Прогрес", "chart"]];
+const main = $("#main"), src = h("button.chip", { onclick: () => sourceDialog(), "aria-label": "Спосіб гри" });
+let route = "", scroll = {};
+function chrome(cur) {
+  const link = ([k, t]) => h("a", { href: `#/${k}`, "aria-current": k === cur ? "page" : null }, t);
+  put($("#top"), h("div.bar", h("a.logo", { href: "#/" }, "Лад"), h("nav.links", { "aria-label": "Розділи" }, NAV.map(link)), src, h("a.gear", { href: "#/settings", "aria-label": sync.state === "error" ? "Налаштування. Синхронізація не вдалася" : "Налаштування" }, icon("gear"), sync.state === "error" ? h("span.led.err", { style: { position: "absolute", "margin-left": "26px", "margin-top": "-22px" } }) : null)));
+  put($("#tabs"), NAV.map(([k, t, i]) => h("a", { href: `#/${k}`, "aria-current": k === cur ? "page" : null }, icon(i), t)));
+}
+const home = (x) => () => { location.hash = x; };
+function render() {
+  scroll[route] = scrollY; closeStage(); const [, r = "", arg = ""] = location.hash.split("/"); route = r; chip(src); chrome(r); put(main);
+  const page = { "": V.today, course: (e) => V.course(e, arg), pieces: V.library, drills: V.drills, progress: V.progress, settings: V.settings, method: V.method }[r];
+  if (r === "lesson") return openLesson(arg, home(`#/course/${arg.split(".")[0]}`)); if (r === "piece") return openPiece(arg, { exit: home("#/pieces") }); if (r === "test") return openAssessment(home("#/progress"));
+  if (!page) { location.hash = "#/"; return; } page(main); document.title = `${NAV.find((n) => n[0] === r)?.[1] || { settings: "Налаштування", method: "Метод" }[r]}, Лад`; if (!arg) scrollTo(0, 0); main.focus({ preventScroll: true });
+}
+addEventListener("hashchange", render);
+onInputChange(() => chip(src));
+onStore((why) => { if (document.body.classList.contains("stage")) return; if (why === "sync") { chrome(route); if (route === "settings") { const b = $("#syncst"); if (b) V.drawSync(b.parentElement); } } else if (why === "merge" && route !== "settings" && !document.querySelector("dialog[open]")) { const y = scrollY; render(); scrollTo(0, y); } });
+setSens(local.sens); render(); autoSync();
+// MIDI: якщо дозвіл уже є, під'єднуємось без запитань
+navigator.permissions?.query({ name: "midi" }).then((p) => { if (p.state === "granted") startMidi(); }).catch(() => {});
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.search.includes("sw"))) navigator.serviceWorker.register("sw.js").catch(() => {});
+navigator.storage?.persist?.().catch(() => {});
+if (new URLSearchParams(location.search).has("debug")) import("./audio/input.js").then((I) => { window.lad = { ...I, S: () => S, stage: liveStage }; });

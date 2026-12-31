@@ -1,0 +1,128 @@
+// Рушій вправи: ноти + клавіатура + годинник. Його використовують урок, твір, тренер уривка,
+// читання з листа й діагностика.
+
+import { h, put } from "./dom.js";
+import { keyboard, fitRange } from "./keyboard.js";
+import { engrave } from "../core/engrave.js";
+import { select, Q } from "../core/score.js";
+import { WaitMatcher, judge } from "../core/evaluate.js";
+import { audio, heard, note, click, hush, load } from "../audio/sound.js";
+import { listen, expect, input, muteFor, unmute } from "../audio/input.js";
+import { local } from "../core/store.js";
+
+export class Run {
+  /** opts: score, hand, from, to, hints 0|1|2, fingers, onBar(bar) */
+  constructor(paper, kbBox, opts) {
+    this.paper = paper; this.kbBox = kbBox; this.o = { hand: "both", from: 0, to: opts.score.bars.length - 1, hints: 1, click: true, ...opts };
+    this.timers = new Set(); this.state = "idle"; this.held = new Map();
+    const r = fitRange(opts.lo ?? opts.score.lo, opts.hi ?? opts.score.hi, matchMedia("(max-width: 760px)").matches ? 14 : 24);
+    this.kb = keyboard(r); put(kbBox, this.kb.el); this.kb.el.style.height = "100%";
+    this.off = listen((e) => this.input(e));
+    this.ro = new ResizeObserver(() => { const w = this.paper.clientWidth; if (w && Math.abs(w - this.w) > 8) this.draw(); }); this.ro.observe(paper);
+    this.draw(); load();
+  }
+  destroy() { this.stop(true); this.off(); this.ro.disconnect(); this.kb.destroy(); expect([]); unmute(); }
+  set(p) { const redraw = "score" in p || "fingers" in p; Object.assign(this.o, p); if (redraw) this.draw(); else this.shade(); }
+
+  draw() {
+    this.w = this.paper.clientWidth; const cs = getComputedStyle(this.paper), W = this.w - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (W < 50) return;
+    const scale = W < 520 ? 0.92 : W < 800 ? 1.05 : 1.22;
+    this.g = engrave(this.o.score, { width: W, scale, fingers: this.o.fingers !== false });
+    this.paper.innerHTML = this.g.svg; this.svg = this.paper.firstElementChild; this.cur = this.svg.querySelector(".cursor");
+    this.els = new Map([...this.svg.querySelectorAll(".note")].map((n) => [n.dataset.ref, n]));
+    this.svg.addEventListener("click", (e) => { const b = e.target.closest?.("[data-bar]") || this.barAt(e); if (b !== null && this.o.onBar) this.o.onBar(typeof b === "number" ? b : Number(b.dataset.bar)); });
+    this.paper.classList.toggle("pick", !!this.o.onBar); this.shade(); if (this.rep) this.review(this.rep);
+  }
+  barAt(e) { for (const b of this.svg.querySelectorAll(".mbar")) { const r = b.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return Number(b.dataset.bar); } return null; }
+  shade() {
+    if (!this.svg) return; const { hand, from, to, score } = this.o, part = from > 0 || to < score.bars.length - 1;
+    for (const b of this.svg.querySelectorAll(".mbar")) b.classList.toggle("sel", part && +b.dataset.bar >= from && +b.dataset.bar <= to);
+    for (const st of score.steps) for (const n of st.notes) { const el = this.els.get(n.ref); el?.classList.toggle("dim", (hand !== "both" && n.hand !== hand) || st.bar < from || st.bar > to); }
+  }
+  weak(bars) { for (const b of this.svg.querySelectorAll(".mbar")) b.classList.toggle("weak", bars.includes(+b.dataset.bar)); }
+  paint(ref, cls) { const el = this.els.get(ref); if (!el) return; el.classList.remove("ok", "bad", "off", "next"); if (cls) el.classList.add(cls); }
+  wipe() { this.rep = null; for (const el of this.els?.values() || []) el.classList.remove("ok", "bad", "off", "next"); this.weak([]); this.kb.clear(); }
+  cursorTo(t, instant = true) {
+    const xs = this.g.stepX, ks = this.ks ||= Object.keys(xs).map(Number).sort((a, b) => a - b); if (this.ksG !== this.g) { this.ks = Object.keys(xs).map(Number).sort((a, b) => a - b); this.ksG = this.g; }
+    let i = 0; while (i + 1 < this.ks.length && this.ks[i + 1] <= t + 0.5) i++;
+    const a = xs[this.ks[i]], b = xs[this.ks[i + 1]]; if (!a) return; let x = a.x;
+    if (!instant && b && b.s === a.s) x += ((b.x - a.x) * (t - this.ks[i])) / (this.ks[i + 1] - this.ks[i]);
+    const sys = this.g.systems[a.s]; this.cur.setAttribute("x", x - 6); this.cur.setAttribute("y", sys.y); this.cur.classList.add("on");
+    if (this.sys !== a.s) { this.sys = a.s; const box = this.paper.closest(".s-body") || this.paper, r = this.svg.getBoundingClientRect(), y = r.top + sys.y * this.g.scale, br = box.getBoundingClientRect(); if (y < br.top || y + sys.h * this.g.scale > br.bottom) box.scrollBy({ top: y - br.top - 10, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
+  }
+  later(fn, s) { const id = setTimeout(() => { this.timers.delete(id); fn(); }, Math.max(0, s * 1000)); this.timers.add(id); return id; }
+  stop(silent) { this.state = "idle"; for (const t of this.timers) clearTimeout(t); this.timers.clear(); cancelAnimationFrame(this.raf); if (silent !== "keep") hush(); this.cur?.classList.remove("on"); this.kb.clear(); this.sys = null; expect([]); }
+
+  /* ---------- приклад ---------- */
+  demo(bpm, done) {
+    this.stop(); this.wipe(); this.state = "demo"; const ctx = audio(), sel = select(this.o.score, this.o), k = 60 / bpm / Q, t0 = ctx.currentTime + 0.25, len = (sel.end - sel.t0) * k;
+    muteFor(len + 0.5);
+    for (const st of sel.steps) for (const n of st.notes) { const at = t0 + (st.t - sel.t0) * k; note(n.midi, { at, dur: n.d * k * 0.96, vel: n.hand === "L" ? 0.5 : 0.72 }); this.later(() => { this.kb.ensure([n.midi]); this.kb.mark(n.midi, n.hand === "L" ? "hL" : "hR"); }, at - ctx.currentTime); this.later(() => this.kb.mark(n.midi, null), at - ctx.currentTime + n.d * k * 0.9); }
+    this.anim(t0, sel, k, () => { this.stop("keep"); done?.(); });
+  }
+  anim(t0, sel, k, end) { const f = () => { const t = (heard() - t0) / k + sel.t0; if (t >= sel.t0 - 20) this.cursorTo(Math.min(t, sel.end - 1), false); if (t >= sel.end) return end(); this.raf = requestAnimationFrame(f); }; this.raf = requestAnimationFrame(f); // коли вкладка у тлі, кадри зупиняються
+    this.later(() => { if (this.state !== "idle" && document.hidden) end(); }, t0 - audio().currentTime + (sel.end - sel.t0) * k + 1); }
+
+  /* ---------- чекаю на тебе ---------- */
+  wait(cb = {}) {
+    this.stop(); this.wipe(); this.cb = cb; this.sel = select(this.o.score, this.o); this.m = new WaitMatcher(this.sel.steps); this.state = "wait"; this.t1 = heard(); this.show();
+  }
+  show() {
+    const st = this.m.steps[this.m.i]; if (!st) return; this.cursorTo(st.t); this.kb.clear(); const ms = st.notes.map((n) => n.midi); this.kb.ensure(ms); expect(ms);
+    if (this.o.hints >= 2) this.hint(); else if (this.o.hints === 1) { clearTimeout(this.ht); this.ht = this.later(() => this.hint(), 6); }
+  }
+  hint() { const st = this.m?.steps[this.m.i]; if (!st || this.state !== "wait") return; for (const n of st.notes) if (!this.m.hit.has(n.midi)) this.kb.mark(n.midi, n.hand === "L" ? "hL" : "hR", n.finger); }
+
+  /* ---------- у темпі ---------- */
+  tempo(bpm, cb = {}, { echoHand = false } = {}) {
+    this.stop(); this.wipe(); this.cb = cb; const ctx = audio(), s = this.o.score, sel = (this.sel = select(s, this.o)), k = (this.k = 60 / bpm / Q);
+    const beat = s.den === 8 ? (s.num % 3 ? Q / 2 : s.num === 3 ? Q / 2 : Q * 1.5) : Q * (4 / s.den), n = Math.round(s.barLen / beat), firstBar = s.bars[this.o.from], short = this.o.from === 0 && s.pickup ? s.barLen - s.pickup : 0;
+    const count = s.barLen + short, tA = ctx.currentTime + 0.35, t0 = (this.t0 = tA + count * k); this.bpm = bpm; this.played = []; this.offs = []; this.state = "tempo";
+    // метроном: вступ завжди, далі за бажанням
+    const total = count + (sel.end - sel.t0), sub = s.den === 8 && s.num % 3 === 0 && s.num > 3 ? 3 : 0;
+    for (let i = 0; i * beat < total - 1; i++) { const at = tA + i * beat * k, intro = i * beat < count - 1; if (intro || (this.o.click && local.click)) { click(at, i % n === 0); if (sub && intro) for (let j = 1; j < sub; j++) click(at + (j * beat * k) / sub, false); } if (intro) this.later(() => cb.count?.((i % n) + 1, n), at - ctx.currentTime); }
+    this.later(() => cb.count?.(0), t0 - ctx.currentTime);
+    if (echoHand && input.source !== "mic") for (const st of s.steps) if (st.t >= sel.t0 - 1 && st.t < sel.end - 1) for (const x of st.notes) if (this.o.hand !== "both" && x.hand !== this.o.hand) note(x.midi, { at: t0 + (st.t - sel.t0) * k, dur: x.d * k * 0.95, vel: 0.4 });
+    this.anim(t0, sel, k, () => {});
+    const watch = () => { if (this.state !== "tempo") return; const now = heard(), near = sel.steps.filter((st) => Math.abs(t0 + (st.t - sel.t0) * k - now) < 0.45); if (input.source === "mic") expect(near.flatMap((x) => x.notes.map((q) => q.midi)));
+      const nx = sel.steps.find((st) => t0 + (st.t - sel.t0) * k > now - 0.05); if (nx) this.kb.ensure(nx.notes.map((q) => q.midi));
+      if (this.o.hints >= 2 && nx && nx !== this.lastNx && t0 + (nx.t - sel.t0) * k - now < Math.max(0.5, Q * k * 1.1)) { this.lastNx = nx; this.kb.clear(); nx.notes.forEach((q) => this.kb.mark(q.midi, q.hand === "L" ? "hL" : "hR", q.finger)); }
+      this.later(watch, 0.06); }; watch();
+    this.later(() => this.finish(), t0 - ctx.currentTime + (sel.end - sel.t0) * k + (input.source === "mic" ? 0.45 : 0.25));
+    return firstBar;
+  }
+  finish() {
+    if (this.state !== "tempo") return; const mic = input.source === "mic", shift = (local.micLag || 0) / 1000;
+    const pl = this.played.map((p) => ({ midi: p.midi, t: p.t - this.t0 - (p.src === "mic" ? shift : 0) }));
+    // той самий удар мікрофон може віддати двічі
+    const uniq = pl.filter((p, i) => !pl.slice(0, i).some((q) => q.midi === p.midi && p.t - q.t < 0.09));
+    // мікрофон може вдруге «почути» ноту, яка ще тримається: це не зайва нота
+    const at = (st) => (st.t - this.sel.t0) * this.k, own = (m) => this.sel.steps.flatMap((st) => st.notes.filter((n) => n.midi === m).map((n) => [at(st), n.d * this.k])), again = (p) => { const o = own(p.midi); return o.some(([a, d]) => p.t > a + 0.2 && p.t < a + d + 0.2) && !o.some(([a]) => Math.abs(p.t - a) < 0.35); };
+    const rep = judge(this.sel, mic ? uniq.filter((p) => !again(p)) : uniq, { bpm: this.bpm, offs: mic ? null : this.offs.map((o) => ({ midi: o.midi, t: o.t - this.t0 })), debias: mic });
+    this.stop("keep"); this.review(rep); this.cb.done?.(rep);
+  }
+  review(rep) {
+    this.rep = rep;
+    if (rep.notes) for (const n of rep.notes) this.paint(n.ref, n.state === "ok" ? "ok" : n.state === "missed" ? "bad" : "off");
+    this.weak(rep.bars.filter((b) => b.bad / Math.max(1, b.n) > 0.12).map((b) => b.bar));
+  }
+
+  input(e) {
+    if (e.type === "off") { this.kb.down(e.midi, false); if (this.state === "tempo") this.offs.push(e); return; }
+    this.kb.down(e.midi, true); if (e.src === "mic") setTimeout(() => this.kb.down(e.midi, false), 260);
+    if (this.state === "tempo") { this.played.push(e); return; }
+    if (this.state !== "wait") return;
+    const r = this.m.on(e.midi, e.t);
+    if (r.kind === "wrong" || r.kind === "octave") { this.kb.flash(e.midi, "wrong"); this.cb.wrong?.(r); if (this.o.hints === 1) this.hint(); }
+    if (r.kind === "hit" || r.kind === "step" || r.kind === "done") { this.kb.mark(e.midi, null); if (this.o.hints) this.kb.flash(e.midi, "good", 220); const st = r.step; if (st) { const l = this.m.log[st.i - this.sel.steps[0].i] || this.m.log[this.m.i - 1]; st.notes.forEach((n) => this.paint(n.ref, this.m.log[this.m.i - 1].wrong.length ? "off" : "ok")); void l; } }
+    if (r.kind === "step") { clearTimeout(this.ht); this.cb.step?.(this.m); this.show(); }
+    if (r.kind === "done") { const rep = this.m.report(); this.stop("keep"); this.review(rep); this.cb.done?.(rep); }
+  }
+}
+
+/** Нотний приклад без керування: для пояснень і карток. */
+export function paperOf(score, opt = {}) {
+  const box = h("div.paper"); const draw = () => { const cs = getComputedStyle(box), W = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); if (W > 40) box.innerHTML = engrave(score, { width: W, scale: W < 520 ? 1 : 1.25, ...opt }).svg; };
+  new ResizeObserver(() => { if (box.clientWidth !== box._w) { box._w = box.clientWidth; draw(); } }).observe(box); return box;
+}

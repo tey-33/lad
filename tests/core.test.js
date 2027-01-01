@@ -1,7 +1,7 @@
 import test from "node:test"; import assert from "node:assert/strict";
 import * as T from "../js/core/theory.js"; import { parseScore, select, fromNotes, Q } from "../js/core/score.js"; import { engrave } from "../js/core/engrave.js";
 import { judge, weakSpot, WaitMatcher } from "../js/core/evaluate.js"; import { review, isDue, pickNext, dayNum, DAY, dayKey } from "../js/core/srs.js";
-import { fresh, merge, addDay, daySum, streak, setSkill, nudge, SKILLS } from "../js/core/state.js"; import { buildPlan } from "../js/core/plan.js";
+import { fresh, merge, addDay, daySum, streak, streakInfo, setSkill, nudge, SKILLS } from "../js/core/state.js"; import { buildPlan, extraBlock, teacherNote, pickPiece } from "../js/core/plan.js";
 import { Estimator, readingItem, earItem, harmonyItem, memoryItem, seqScore, chordMatch, summary } from "../js/core/assess.js"; import { rhythmSheet, sightSheet } from "../js/core/generator.js";
 import { PIECES } from "../js/content/pieces.js"; import { LESSONS, UNITS, startUnit, JAZZ, startJazz } from "../js/content/course.js"; import { fromMidi, pack } from "../js/core/importers.js";
 
@@ -36,3 +36,32 @@ test("перекличка: точна відповідь, інша октава
 test("гами: обидві руки грають те саме через октаву, пальці на місці", () => { for (const [k, T] of Object.entries(TECH)) for (const key of T.keys) { const s = techScore(k, key, "both"); assert.ok(s.steps.length > 3); if (["blues", "two5"].includes(k)) continue; for (const st of s.steps) { assert.equal(st.notes.length, 2, `${k} ${key}`); const [a, b] = st.notes.map((n) => n.midi).sort((x, y) => x - y); assert.equal(b - a, 12); assert.ok(st.notes.every((n) => n.finger >= 1 && n.finger <= 5)); } } });
 test("джазові завдання: правильна відповідь є серед варіантів", () => { const r = RNG(5); for (let i = 0; i < 400; i++) { const L = 1 + (i % 8); for (const it of [symbolItem(L, r), jazzEarItem(L, r), jazzItem(L, r)]) { assert.ok(it.q); if (it.opts) { assert.ok(it.right >= 0 && it.right < it.opts.length); assert.equal(new Set(it.opts).size, it.opts.length, it.opts.join()); } else assert.ok(it.answer.length >= 3); } } });
 test("план із метою «джаз»: один джазовий блок, у короткому дні чергуються", () => { const s = fresh(), pieces = Object.fromEntries(PIECES.map((p) => [p.id, p])), day = 864e5, base = Date.UTC(2027, 0, 5, 12), mk = (o) => buildPlan(s, { lessons: LESSONS, jazz: JAZZ, goal: "jazz", pieces, now: base, ...o }); for (const minutes of [20, 35]) for (const away of [false, true]) { const p = mk({ minutes, away }); assert.equal(p.blocks.filter((b) => b.jazz).length, 1); assert.ok(p.blocks.some((b) => b.kind === "lesson" && !b.jazz)); assert.ok(p.minutes <= minutes + 8, `${minutes} ${p.minutes}`); } const a = mk({ minutes: 10 }).blocks.some((b) => b.jazz), b = mk({ minutes: 10, now: base + day }).blocks.some((x) => x.jazz); assert.notEqual(a, b); assert.ok(!buildPlan(s, { lessons: LESSONS, jazz: JAZZ, pieces, now: base }).blocks.some((x) => x.jazz)); assert.equal(startJazz(0).id, "j1"); });
+test("стрік: найдовший, запасний день, два пропуски ламають", () => {
+  const now = new Date(2027, 0, 20, 23, 30).getTime(), mk = (ds, p = { sec: 90, did: "ear" }) => { const s = fresh(); for (const i of ds) addDay(s, "d", p, now - i * DAY); return streakInfo(s, now); };
+  assert.deepEqual(mk([0, 1, 2]), { n: 3, best: 3, today: true, rest: true, mark: true });
+  const a = mk([1, 2, 4, 5]); assert.equal(a.n, 4); assert.equal(a.today, false); assert.equal(a.rest, false);
+  const b = mk([0, 3, 4, 5, 6]); assert.equal(b.n, 1); assert.equal(b.best, 4);
+  assert.equal(mk([1, 3, 5]).n, 1, "другий пропуск за тиждень"); assert.equal(mk([2, 3]).n, 2, "учорашній пропуск прощено"); assert.equal(mk([0], { sec: 90 }).n, 0, "хвилина без завдання не рахується"); assert.equal(mk([]).n, 0);
+});
+test("учитель: два місяці занять без порожніх днів, нові твори задає сам, важке повертає", () => {
+  const all = [...LESSONS, ...JAZZ], pieces = Object.fromEntries(PIECES.map((p) => [p.id, { ...p, tag: p.jazz ? "jazz" : "x" }]));
+  for (const minutes of [10, 20, 35]) for (const away of [false, true]) {
+    const s = fresh(), kinds = new Set(), given = []; let now = new Date(2027, 0, 4, 18).getTime(), reviews = 0;
+    for (let d = 0; d < 60; d++, now += DAY) {
+      if (d === 30) now += 5 * DAY;
+      const o = { minutes, away, lessons: LESSONS, jazz: JAZZ, goal: "jazz", pieces, test: d === 0, now }, p = buildPlan(s, o);
+      assert.ok(p.blocks.length >= 2, `день ${d}: ${p.blocks.length}`); assert.ok(p.minutes <= minutes + 10, `день ${d}: ${p.minutes} з ${minutes}`); assert.equal(new Set(p.blocks.map((b) => b.id)).size, p.blocks.length);
+      const t = teacherNote(s, p.blocks, now); assert.ok(t.length > 10 && !/undefined|null|NaN/.test(t), t); if (d === 30) assert.equal(p.blocks.find((b) => b.review)?.review, "gap");
+      for (const b of p.blocks) {
+        kinds.add(b.kind); addDay(s, "d", { did: b.id, sec: b.min * 60 }, now);
+        if (b.kind === "lesson") { if (b.review) reviews++; const x = s.lessons[b.lesson] || {}; s.lessons[b.lesson] = { done: now, n: (x.n || 0) + 1, acc: Math.max(x.acc || 0, d % 5 === 2 ? 0.5 : 0.9), u: now }; }
+        if (b.kind === "test") setSkill(s, "play", 2, now, { m: now }); if (b.fresh) given.push(b.piece);
+        if (b.kind === "piece") { const x = s.pieces[b.piece] || { on: true, both: 0.3 }; x.both = Math.min(1, x.both + 0.2); x.tempo = x.both; x.solo = x.both >= 1; x.u = now; s.pieces[b.piece] = x; }
+      }
+      const e = extraBlock(s, p.blocks, o); if (e) assert.ok(!p.blocks.some((b) => b.id === e.id));
+    }
+    if (!away && minutes > 10) assert.ok(given.length >= 5 && given.every((id) => Math.abs(pieces[id].level - 2) <= 2), `${minutes}: ${given}`); if (minutes > 10) assert.ok(reviews > 1 && kinds.size >= 5, `${minutes} ${away} ${[...kinds]} ${reviews}`); void all;
+  }
+  assert.equal(pickPiece(fresh(), pieces, "jazz"), null);
+  const r = fresh(); setSkill(r, "reading", 4.3, 1, { m: 1 }); setSkill(r, "rhythm", 0.4, 1, { m: 1 }); setSkill(r, "memory", 0.5, 1, { m: 1 }); assert.ok(pieces[pickPiece(r, pieces, "classic")].level <= 2, "лише читання не робить твір легким");
+});

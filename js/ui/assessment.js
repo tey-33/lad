@@ -18,7 +18,7 @@ const LV = [1, 2, 3, 4, 5, 6, 7, 8];
 const BASE = ["reading", "rhythm", "ear", "harmony", "memory", "play"]; let ORDER = BASE;
 const INTRO = { reading: ["Читання нот", "З'явиться нота. Натисни її на клавіатурі. Рахується і точність, і швидкість."], rhythm: ["Ритм", "Подивись на ритм, дочекайся вступу й простукай."], ear: ["Слух", "Послухай і дай відповідь. Не знаєш, вгадуй: на це зроблено поправку."], harmony: ["Акорди й тональності", "Що знаєш про акорди й тональності. Не знаєш, пропускай."], memory: ["Музична пам'ять", "Запам'ятай коротку мелодію з нот і зіграй її, коли ноти зникнуть."], play: ["Гра в темпі", "Зіграй незнайомий аркуш під метроном, не зупиняючись."], jazz: ["Джаз", "Свінг на слух, септакорди, знаки акордів і гармонічні ходи. Якщо це вперше, просто пропусти частину."] };
 
-export function openAssessment(exit) {
+export function openAssessment(exit, { plan = false } = {}) {
   ORDER = S.prefs.goal?.v === "classic" ? BASE : [...BASE, "jazz"];
   const s = stage({ title: "Діагностика", exit, dots: ORDER.length }), out = {}; let prior = 1.5, k = 0;
   const begin = () => {
@@ -42,7 +42,7 @@ export function openAssessment(exit) {
     s.clear(); s.kb.hidden = true; const sum = summary(out); if (!sum) { put(s.body, h("p.mid.msg", "Усі частини пропущено, тож рівень не виміряно.")); return put(s.tools, h("button.btn.main", { onclick: exit }, "Готово")); }
     const u = startUnit(sum.overall); S.prefs.start = { v: u.id, u: now }; save();
     put(s.body, h("div.mid.stack.lg", { style: { "max-width": "720px" } }, h("div", h("h1", sum.level.name), h("p", sum.level.about)), profile(out, sum.weak), h("div.stack", sum.weak.length ? h("p", `Найбільше тебе зараз стримує: ${sum.weak.map((x) => SKILL_UA[x].toLowerCase()).join(" і ")}. План дня даватиме цьому більше часу.`) : h("p", "Навички розвинені рівномірно. План дня чергуватиме їх."), h("p", `Почни з розділу «${u.title}».`), sum.missing.length ? h("p.soft", `Не виміряно: ${sum.missing.map((x) => SKILL_UA[x].toLowerCase()).join(", ")}.`) : null, h("p.soft.small", "Оцінка орієнтовна, з похибкою приблизно пів рівня. Це не іспит. Повтори за два-три тижні, щоб побачити зміни."))));
-    put(s.tools, h("button.btn", { onclick: exit }, "До плану на сьогодні"), h("a.btn.main", { href: `#/course/${u.id}` }, "Відкрити розділ"));
+    put(s.tools, plan ? h("button.btn.main", { onclick: exit }, "Далі за планом") : [h("button.btn", { onclick: exit }, "До плану на сьогодні"), h("a.btn.main", { href: `#/course/${u.id}` }, "Відкрити розділ")]);
   };
   begin();
 }

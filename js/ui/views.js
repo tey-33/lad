@@ -1,8 +1,8 @@
 // Сторінки: сьогодні, курс, твори, тренажери, прогрес, налаштування, метод.
 import { h, put, icon, seg, dialog, toast, pct, plural } from "./dom.js";
 import { S, save, local, saveLocal, sync, connect, disconnect, push, reset, exportText, importText, device } from "../core/store.js";
-import { buildPlan, pieceStage } from "../core/plan.js";
-import { daySum, streak, SKILLS, SKILL_UA, skill } from "../core/state.js";
+import { pieceStage, teacherNote } from "../core/plan.js";
+import { daySum, dayCounts, streakInfo, SKILLS, SKILL_UA, skill } from "../core/state.js";
 import { dayKey, DAY, isDue } from "../core/srs.js";
 import { summary } from "../core/assess.js";
 import { UNITS, LESSONS, JAZZ_UNITS, JAZZ, startUnit, startJazz } from "../content/course.js";
@@ -12,6 +12,7 @@ import { openLesson } from "./lesson.js";
 import { openPiece, patchPiece } from "./practice.js";
 import { openDrill } from "./drills.js";
 import { takesDialog } from "./jazz.js";
+import { planToday, startSession, startExtra, canExtra, launch, streakText, goalOf, measured } from "./session.js";
 import { openAssessment, profile } from "./assessment.js";
 import { sourceDialog } from "./stage.js";
 import { fromMusicXML, fromMidi, unzipMxl, pack, guessLevel } from "../core/importers.js";
@@ -19,38 +20,30 @@ import { fromNotes } from "../core/score.js";
 import qrcode from "../vendor/qrcode.mjs";
 
 export const skillVals = () => Object.fromEntries([...SKILLS, "jazz"].map((k) => [k, skill(S, k)]));
-export const goalOf = () => S.prefs.goal?.v ?? "jazz";
 const back = (hash) => () => { if (location.hash === hash) dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = hash; };
 const pref = (k, d) => S.prefs[k]?.v ?? d;
 const setPref = (k, v) => { S.prefs[k] = { v, u: Date.now() }; save(); };
-const measured = () => SKILLS.some((k) => S.skills[k]?.m);
-
-/** Порядок уроків: з розділу, який відповідає рівню; раніші доступні, але план їх не нав'язує. */
-export function lessonPath() { const st = pref("start", null); if (!st) return LESSONS; const order = UNITS.map((u) => u.id), i = Math.max(0, order.indexOf(st)); return UNITS.slice(i).flatMap((u) => u.lessons); }
-
-const jazzPath = () => { const st = pref("startJazz", null), i = Math.max(0, JAZZ_UNITS.findIndex((u) => u.id === st)); return JAZZ_UNITS.slice(i).flatMap((u) => u.lessons); };
 
 /* ---------- Сьогодні ---------- */
 export function today(el) {
-  const mins = pref("minutes", 20), away = local.away ?? false, plan = buildPlan(S, { minutes: mins, away, lessons: lessonPath(), jazz: jazzPath(), goal: goalOf(), pieces: pieceMap() });
-  const blocks = measured() || Object.keys(S.lessons).length > 2 ? plan.blocks : [{ id: "test", kind: "test", title: "Діагностика", why: "Дізнаємось твій рівень і складемо план під тебе.", min: 8, done: false }, ...plan.blocks.slice(0, Math.max(2, plan.blocks.length - 1))];
-  const cur = blocks.findIndex((b) => !b.done), left = blocks.filter((b) => !b.done).reduce((a, b) => a + b.min, 0);
-  const title = cur < 0 ? "На сьогодні все" : cur === 0 ? `Сьогодні, ${left} ${plural(left, "хвилина", "хвилини", "хвилин")}` : `Лишилося ${left} ${plural(left, "хвилина", "хвилини", "хвилин")}`;
-  const n = streak(S);
-  put(el, h("section.today.on-dark", h("div.today-head", h("div", h("h1", title), h("p.soft", cur < 0 ? "Перерва зі сном закріпить вивчене. Можна пограти щось для себе." : away ? "План без інструмента: екран, слух і уява." : "Короткі різні блоки замість довгого повторювання одного.")),
+  const mins = pref("minutes", 20), away = local.away ?? false, { blocks, cur, left, started } = planToday(), st = streakInfo(S), all = cur < 0;
+  const title = all ? "На сьогодні все" : `${started ? "Лишилося" : "Сьогодні,"} ${left} ${plural(left, "хвилина", "хвилини", "хвилин")}`, n = st.n;
+  put(el, h("section.today.on-dark", h("div.today-head", h("div.stack", h("div.row", h("h1", title), n ? h(`span.strk${st.today ? ".on" : ""}`, `Стрік ${n} ${plural(n, "день", "дні", "днів")}`) : null), h("p.soft", all ? "Сон закріпить вивчене. Можна пограти щось для себе." : teacherNote(S, blocks)),
+      h("div.row", all ? (canExtra() ? h("button.btn", { onclick: startExtra }, "Хочу ще") : null) : h("button.btn.main", { onclick: startSession }, icon("play"), started ? "Продовжити заняття" : "Почати заняття"))),
     h("div.row", seg([[10, "10 хв"], [20, "20 хв"], [35, "35 хв"]], mins, (v) => { setPref("minutes", v); today(el); }, "Тривалість"), seg([[false, "З піаніно"], [true, "Без"]], away, (v) => { local.away = v; saveLocal(); today(el); }, "Чи є поруч інструмент"))),
-    h("div.felt"), h("div.keys", blocks.map((b, i) => h(`button.pkey${b.done ? ".done" : ""}`, { onclick: () => launch(b) }, h("div.cap", i === cur ? h("span.now", { style: { color: "#fff" } }, "Почни тут") : b.done ? h("span.tick", { style: { color: "#0a6446" } }, "Зроблено") : null, h("b", b.title), h("span", `${b.min} хв. ${b.why}`)))))),
-    h("section.facts", h("div", h("h2", n ? `${n} ${plural(n, "день", "дні", "днів")} занять поспіль` : "Цей тиждень"), week()), h("div", h("h2", "Рівень"), levelLine())),
+    h("div.felt"), h("div.keys", blocks.map((b, i) => h(`button.pkey${b.done ? ".done" : ""}`, { onclick: () => launch(b) }, h("div.cap", i === cur ? h("span.now", { style: { color: "#fff" } }, started ? "Далі" : "Перше") : b.done ? h("span.tick", { style: { color: "#0a6446" } }, "Зроблено") : b.skip ? h("span", "Пропущено") : null, h("b", b.title), h("span", `${b.min} хв. ${b.why}`)))))),
+    h("section.facts", h("div", h("h2", n ? `Стрік ${n} ${plural(n, "день", "дні", "днів")}` : "Стрік"), week(), h("p.soft", streakText(st), st.best > n ? ` Найдовший: ${st.best}.` : "")), h("div", h("h2", "Рівень"), levelLine())),
+    h("p.soft", "Хочеш вибрати самостійно? ", h("a", { href: "#/course" }, "Курс"), ", ", h("a", { href: "#/pieces" }, "твори"), " і ", h("a", { href: "#/drills" }, "тренажери"), " завжди відкриті й теж рахуються у стрік."),
     h("p.soft.small", "Чому заняття складене саме так: ", h("a", { href: "#/method" }, "на яких дослідженнях воно тримається"), "."));
 }
 function week() { const d = [], now = Date.now(), wd = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"], goal = pref("minutes", 20) * 60; for (let i = 6; i >= 0; i--) { const t = now - i * DAY, s = daySum(S, dayKey(t)); d.push(h(`div${i ? "" : ".is"}`, { title: `${Math.round(s.sec / 60)} хв` }, h("i", { style: { "--h": `${Math.min(100, (s.sec / goal) * 100)}%` } }), wd[new Date(t).getDay()], h("span", { style: { display: "block" } }, s.sec >= 30 ? `${Math.max(1, Math.round(s.sec / 60))} хв` : "–"))); } return h("div.week", d); }
-function levelLine() { const s = measured() ? summary(skillVals()) : null; if (!s) return h("div.stack", h("p", "Ще не виміряно. Діагностика займе до десяти хвилин."), h("a.btn", { href: "#/test" }, "Пройти діагностику")); return h("div.stack", h("p", h("b", s.level.name), `. ${s.level.about}`), s.weak.length ? h("p.soft", `Зараз стримує: ${s.weak.map((k) => SKILL_UA[k].toLowerCase()).join(", ")}.`) : null, h("a.btn", { href: "#/progress" }, "Подивитися профіль")); }
-function launch(b) {
-  const home = back("#/"); const need = ["piece", "cold", "sight", "tech"].includes(b.kind) && !hasPiano();
-  const go = () => { if (b.kind === "test") return openAssessment(home); if (b.kind === "lesson") return openLesson(b.lesson, home); if (b.kind === "piece") return openPiece(b.piece, { exit: home }); if (b.kind === "cold") return openPiece(b.piece, { cold: true, exit: home }); if (b.kind === "mental") return openDrill("mental", b.piece ? { piece: b.piece } : {}, home); openDrill(b.kind, { n: b.kind === "sight" ? 2 : undefined }, home); };
-  if (need && !local.asked) { local.asked = true; saveLocal(); return sourceDialog(go); } go();
+/** П'ять тижнів, понеділок перший. Зафарбовано дні, що пішли у стрік. */
+function streakBox() {
+  const st = streakInfo(S), d = new Date(), wd = (d.getDay() + 6) % 7, D = (n) => `${n} ${plural(n, "день", "дні", "днів")}`;
+  return h("div.stack", h("p", h("b", `Зараз ${D(st.n)}`), `, найдовший ${D(st.best)}.`), h("div.cal", ["пн", "вт", "ср", "чт", "пт", "сб", "нд"].map((x) => h("span", x)), Array.from({ length: 35 }, (_, i) => { const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() - wd - 28 + i, 12), s = daySum(S, dayKey(t.getTime())), fut = i > 28 + wd, ok = dayCounts(s); return h(`i${ok ? ".on" : ""}${i === 28 + wd ? ".is" : ""}${fut ? ".fut" : ""}`, { title: `${t.toLocaleDateString("uk")}: ${Math.round(s.sec / 60)} хв` }, String(t.getDate())); })),
+    h("p.soft.small", "День зараховано, якщо зроблено хоч одне завдання або п'ять хвилин будь-чого. Один пропуск на сім днів стрік не ламає."));
 }
-
+function levelLine() { const s = measured() ? summary(skillVals()) : null; if (!s) return h("div.stack", h("p", "Ще не виміряно. Діагностика займе до десяти хвилин."), h("a.btn", { href: "#/test" }, "Пройти діагностику")); return h("div.stack", h("p", h("b", s.level.name), `. ${s.level.about}`), s.weak.length ? h("p.soft", `Зараз стримує: ${s.weak.map((k) => SKILL_UA[k].toLowerCase()).join(", ")}.`) : null, h("a.btn", { href: "#/progress" }, "Подивитися профіль")); }
 /* ---------- Курс ---------- */
 export function course(el, focus) {
   const jz = focus ? focus[0] === "j" : local.tab === "jazz", sum = measured() ? summary(skillVals()) : null, key = jz ? "startJazz" : "start", jv = skill(S, "jazz"), rec = pref(key, null) || (jz ? (jv === null ? "j1" : startJazz(jv).id) : sum ? startUnit(sum.overall).id : "u1");
@@ -98,7 +91,7 @@ export function progress(el) {
   put(el, h("div.row.between", h("h1", "Прогрес"), h("a.btn", { href: "#/test", class: old || !last ? "main" : "" }, last ? "Повторити діагностику" : "Пройти діагностику")),
     h("section.panel.stack.lg", sum ? h("div", h("h2", sum.level.name), h("p.soft", sum.level.about)) : h("p", "Профіль заповниться після діагностики або перших тренувань."), profile(v, sum?.weak), h("p.soft.small", "Шкала від 0 до 8. Після діагностики рівні поволі рухаються за твоїми результатами у вправах.")),
     tests.length > 1 ? h("section.panel.stack", h("h2", "Як змінювався рівень"), h("div", { style: { overflow: "auto" } }, h("table.t.num", h("thead", h("tr", h("th", "Дата"), SKILLS.map((k) => h("th", SKILL_UA[k])))), h("tbody", tests.slice(-6).reverse().map((t) => h("tr", h("td", new Date(t.u).toLocaleDateString("uk")), SKILLS.map((k) => h("td", t.v[k] === undefined ? "–" : t.v[k].toFixed(1).replace(".", ","))))))))) : null,
-    h("section.facts", h("div", h("h2", "Останні сім днів"), week()), h("div", h("h2", "Разом"), h("p", `${Math.floor(tot / 3600)} год ${Math.round((tot % 3600) / 60)} хв занять, ${nt.toLocaleString("uk")} ${plural(nt, "нота", "ноти", "нот")}, ${done} з ${LESSONS.length + JAZZ.length} уроків.`)),
+    h("section.facts", h("div", h("h2", "Стрік"), streakBox()), h("div", h("h2", "Разом"), h("p", `${Math.floor(tot / 3600)} год ${Math.round((tot % 3600) / 60)} хв занять, ${nt.toLocaleString("uk")} ${plural(nt, "нота", "ноти", "нот")}, ${done} з ${LESSONS.length + JAZZ.length} уроків.`)),
       slow.length ? h("div", h("h2", "Ноти, що гальмують"), h("ul.tips", slow.map(([id, c]) => h("li", `${noteLabel(id)}: ${((c.ms || 0) / 1000).toFixed(1).replace(".", ",")} с`)))) : null));
 }
 import { nm } from "./drills.js";

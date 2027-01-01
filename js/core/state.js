@@ -1,7 +1,7 @@
 // Стан користувача та злиття двох пристроїв. Кожен запис має час зміни u: виграє новіший.
 // Щоденні підсумки кожен пристрій пише у власну комірку, тому вони додаються, а не затирають одне одного.
 
-import { dayKey, dayNum, DAY } from "./srs.js";
+import { dayKey, dayNum } from "./srs.js";
 
 export const VERSION = 1;
 export const SKILLS = ["reading", "rhythm", "ear", "harmony", "play", "memory"];
@@ -33,18 +33,19 @@ export function daySum(state, key) {
   for (const c of Object.values(state.days[key] || {})) { o.sec += c.sec || 0; o.notes += c.notes || 0; o.ok += c.ok || 0; o.blocks += c.blocks || 0; o.did.push(...(c.did || [])); }
   return o;
 }
-/** Днів поспіль; один пропущений день на тиждень серію не ламає. */
-export function streak(state, now = Date.now()) {
-  let n = 0, gap = -9;
-  for (let i = 0; i < 1000; i++) {
-    const s = daySum(state, dayKey(now - i * DAY));
-    if (s.sec >= 60) n++;
-    else if (i === 0) continue;
-    else if (i - gap >= 7 && n > 0) gap = i;
-    else break;
-  }
-  return n;
+/** День зараховано: зроблено хоч одне завдання або п'ять хвилин будь-чого. */
+export const dayCounts = (d) => d.did.length > 0 || d.sec >= 300;
+const MARKS = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 250, 300, 365, 500, 730, 1000];
+export const nextMark = (n) => MARKS.find((m) => m > n) ?? n + 100;
+/** Стрік. Один пропущений день на сім днів його не ламає. {n, best, today, rest: чи лишився запасний день, mark: кругла дата} */
+export function streakInfo(state, now = Date.now()) {
+  const d0 = new Date(now), key = (i) => dayKey(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - i, 12).getTime()), ok = (k) => dayCounts(daySum(state, k));
+  const first = Object.keys(state.days).sort().find(ok); let n = 0, best = 0, gap = Infinity; if (!first) return { n, best, today: false, rest: true, mark: false };
+  const span = dayNum(now) - dayNum(new Date(`${first}T12:00:00`).getTime());
+  for (let i = Math.max(0, span); i >= 0; i--) { if (ok(key(i))) best = Math.max(best, ++n); else if (i === 0) break; else if (n && gap - i >= 7) gap = i; else { n = 0; gap = Infinity; } }
+  const today = ok(key(0)); return { n, best, today, rest: gap >= 7, mark: today && MARKS.includes(n) };
 }
+export const streak = (state, now) => streakInfo(state, now).n;
 
 export const skill = (state, k) => state.skills[k]?.v ?? null;
 export function setSkill(state, k, v, now = Date.now(), extra = {}) { state.skills[k] = { ...state.skills[k], v: Math.max(0, Math.min(8, Math.round(v * 100) / 100)), ...extra, u: now }; }

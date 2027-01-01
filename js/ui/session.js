@@ -26,7 +26,7 @@ const home = () => { if (location.hash === "#/") dispatchEvent(new HashChangeEve
 
 /** Гама з переліку поточного грейду. */
 const tech = () => { const t = techNow(); return t && { cfg: { kind: t.kind, key: t.key, hand: t.hand }, title: techTitle(t.kind, t.key), why: `${HANDS[t.hand]}. ${GRADES[t.grade].name} просить темп ${t.bpm}.` }; };
-function opts() { const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), away: local.away ?? false, lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), check: nextCheck(S, TOPICS, { goal: goalOf(), away: local.away ?? false }), pieces: pieceMap() }; }
+function opts() { const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), away: local.away ?? false, lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), touch: !!local.cable, check: nextCheck(S, TOPICS, { goal: goalOf(), away: local.away ?? false }), pieces: pieceMap() }; }
 
 /* План складається раз на день і зберігається: завдання не міняються під час заняття, телефон і комп'ютер бачать той самий список. */
 const slot = () => `plan.${local.away ? "a" : "p"}`;
@@ -48,7 +48,7 @@ export function startSession() { const p = planToday(); p.cur < 0 ? finish() : l
 
 /** Відкрити завдання плану; після нього заняття веде далі. Вихід хрестиком до завершення повертає на головну. */
 export function launch(b) {
-  const need = ["piece", "cold", "sight", "tech"].includes(b.kind) && !hasPiano(), exit = () => after(b.id);
+  const need = ["piece", "cold", "sight", "tech", "touch"].includes(b.kind) && !hasPiano(), exit = () => after(b.id);
   const go = () => {
     if (b.kind === "test") return openAssessment(exit, { plan: true }); if (b.kind === "lesson") return openLesson(b.lesson, exit);
     if (b.kind === "piece") return openPiece(b.piece, { exit, plan: b.min }); if (b.kind === "cold") return openPiece(b.piece, { cold: true, exit }); if (b.kind === "self") return openCheck(b.topic, exit);

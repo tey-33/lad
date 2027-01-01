@@ -113,6 +113,8 @@ export class Run {
     const at = (st) => (st.t - this.sel.t0) * this.k, own = (m) => this.sel.steps.flatMap((st) => st.notes.filter((n) => n.midi === m).map((n) => [at(st), n.d * this.k])), again = (p) => { const o = own(p.midi); return o.some(([a, d]) => p.t > a + 0.2 && p.t < a + d + 0.2) && !o.some(([a]) => Math.abs(p.t - a) < 0.35); };
     const rep = judge(this.sel, mic ? uniq.filter((p) => !again(p)) : uniq, { bpm: this.bpm, offs: mic ? null : this.offs.map((o) => ({ midi: o.midi, t: o.t - this.t0 })), debias: mic });
     this.tape = uniq.filter((p) => p.t > -0.5).map((p) => { const off = mic ? null : this.offs.map((o) => ({ midi: o.midi, t: o.t - this.t0 })).find((o) => o.midi === p.midi && o.t > p.t), w = this.sel.steps.flatMap((st) => st.notes.filter((n) => n.midi === p.midi).map((n) => [Math.abs(at(st) - p.t), n.d * this.k])).sort((a, b) => a[0] - b[0])[0]; return { midi: p.midi, t: p.t, d: Math.max(0.1, off ? off.t - p.t : w && w[0] < 0.4 ? w[1] : 0.4), v: p.vel ?? 0.7 }; });
+    // сила й відпускання клавіш достовірні лише з кабелю
+    if (this.played.length && this.played.every((p) => p.src === "midi")) { rep.cable = true; for (const n of rep.notes) if (n.vel) n.vel = Math.round(n.vel * 127); }
     this.stop("keep"); this.review(rep); this.cb.done?.(rep);
   }
   review(rep) {

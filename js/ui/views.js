@@ -5,7 +5,9 @@ import { pieceStage, teacherNote } from "../core/plan.js";
 import { daySum, dayCounts, streakInfo, SKILLS, SKILL_UA, skill } from "../core/state.js";
 import { dayKey, DAY, isDue } from "../core/srs.js";
 import { summary } from "../core/assess.js";
-import { LESSONS, JAZZ, STAGES } from "../content/course.js";
+import { LESSONS, JAZZ, STAGES, lessonById } from "../content/course.js";
+import { lessonAt, partOf } from "../core/part.js";
+import { icsFor, googleUrl } from "../core/remind.js";
 import { GRADES, part } from "../core/grades.js";
 import { copies } from "../core/backup.js";
 import { nextLesson, gradeNow, report, stageUnits, startFrom, techNow } from "./path.js";
@@ -14,7 +16,7 @@ import { hasPiano, input } from "../audio/input.js";
 import { openLesson } from "./lesson.js";
 import { openPiece, patchPiece } from "./practice.js";
 import { openDrill } from "./drills.js";
-import { takesDialog } from "./jazz.js";
+import { takesDialog, tunesDialog } from "./jazz.js";
 import { planToday, startSession, startExtra, canExtra, launch, streakText, goalOf, measured } from "./session.js";
 import { openAssessment, profile } from "./assessment.js";
 import { sourceDialog } from "./stage.js";
@@ -34,10 +36,15 @@ export function today(el) {
   put(el, h("section.today.on-dark", local.wiped ? wipedNote(el) : null, h("div.today-head", h("div.stack", h("div.row", h("h1", title), n ? h(`span.strk${st.today ? ".on" : ""}`, `Стрік ${n} ${plural(n, "день", "дні", "днів")}`) : null), h("p.soft", all ? "Сон закріпить вивчене. Можна пограти щось для себе." : teacherNote(S, blocks)),
       h("div.row", all ? (canExtra() ? h("button.btn", { onclick: startExtra }, "Хочу ще") : null) : h("button.btn.main", { onclick: startSession }, icon("play"), started ? "Продовжити заняття" : "Почати заняття"))),
     h("div.row", seg([[10, "10 хв"], [20, "20 хв"], [35, "35 хв"]], mins, (v) => { setPref("minutes", v); today(el); }, "Тривалість"), seg([[false, "З піаніно"], [true, "Без"]], away, (v) => { local.away = v; saveLocal(); today(el); }, "Чи є поруч інструмент"))),
-    h("div.felt"), h("div.keys", blocks.map((b, i) => h(`button.pkey${b.done ? ".done" : ""}`, { onclick: () => launch(b) }, h("div.cap", i === cur ? h("span.now", { style: { color: "#fff" } }, started ? "Далі" : "Перше") : b.done ? h("span.tick", { style: { color: "#0a6446" } }, "Зроблено") : b.skip ? h("span", "Пропущено") : null, h("b", b.title), h("span", `${b.min} хв. ${b.why}`)))))),
+    h("div.felt"), h("div.keys", blocks.map((b, i) => h(`button.pkey${b.done ? ".done" : ""}`, { onclick: () => launch(b) }, h("div.cap", i === cur ? h("span.now", { style: { color: "#fff" } }, started ? "Далі" : "Перше") : b.done ? h("span.tick", { style: { color: "#0a6446" } }, "Зроблено") : b.skip ? h("span", "Пропущено") : null, h("b", b.title), h("span", `${b.min} хв. ${b.done ? b.why : resume(b) || b.why}`)))))),
     h("section.facts", h("div", h("h2", n ? `Стрік ${n} ${plural(n, "день", "дні", "днів")}` : "Стрік"), week(), h("p.soft", streakText(st), st.best > n ? ` Найдовший: ${st.best}.` : "")), h("div", h("h2", "Рівень"), levelLine())),
     h("p.soft", "Хочеш вибрати самостійно? ", h("a", { href: "#/course" }, "Курс"), ", ", h("a", { href: "#/pieces" }, "твори"), " і ", h("a", { href: "#/drills" }, "тренажери"), " завжди відкриті й теж рахуються у стрік."),
     h("p.soft.small", "Чому заняття складене саме так: ", h("a", { href: "#/method" }, "на яких дослідженнях воно тримається"), "."));
+}
+/** Завдання, яке минулого разу обірвалося посередині. */
+function resume(b) {
+  if (b.kind === "lesson") { const L = lessonById[b.lesson], i = lessonAt(S.lessons[b.lesson], L.steps.length).i; return i ? `Продовжиш із кроку ${i + 1} з ${L.steps.length}.` : ""; }
+  const p = partOf(S, b.kind); return p?.i || p?.k ? "Продовжиш звідти, де було перервано." : "";
 }
 /** Прогрес зник через інший пристрій: або його стерли навмисно, або хтось має ключ. */
 function wipedNote(el) {
@@ -93,10 +100,10 @@ async function importFile(f, el) {
 function removeDialog(el) { const d = dialog("Вилучити твір", h("p", "Твір і прогрес за ним зникнуть на всіх пристроях."), Object.entries(S.imports).filter(([, v]) => v.notes).map(([id, v]) => h("div.set", h("span", v.title), h("button.btn.danger", { onclick: () => { S.imports[id] = { u: Date.now() }; patchPiece(id, { on: false }); d.close(); library(el); } }, "Вилучити")))); }
 
 /* ---------- Тренажери ---------- */
-const T = [["notes", "Ноти на швидкість", "Картки, що повертаються саме тоді, коли ти от-от забудеш.", "reading"], ["rhythm", "Ритм", "Простукати однією чи двома руками. Можна без клавіш.", "rhythm"], ["ear", "Слух", "Інтервали, мажор і мінор, мелодії на слух.", "ear"], ["chords", "Акорди", "Зібрати акорд за назвою, обернення, ступені.", "harmony"], ["sight", "Читання з листа", "Щоразу новий аркуш під твій рівень. Без зупинок.", "play"], ["mental", "Гра подумки", "Розібрати ноти очима й зіграти з пам'яті.", "memory"], ["tech", "Гами й вправи", "Гами й арпеджіо з переліків грейдів, Ганон. Двічі чисто, і темп росте.", "play"]];
+const T = [["notes", "Ноти на швидкість", "Картки, що повертаються саме тоді, коли ти от-от забудеш.", "reading"], ["rhythm", "Ритм", "Простукати однією чи двома руками. Можна без клавіш.", "rhythm"], ["ear", "Слух", "Інтервали, мажор і мінор, мелодії на слух.", "ear"], ["chords", "Акорди", "Зібрати акорд за назвою, обернення, ступені.", "harmony"], ["sight", "Читання з листа", "Щоразу новий аркуш під твій рівень. Без зупинок.", "play"], ["mental", "Гра подумки", "Розібрати ноти очима й зіграти з пам'яті.", "memory"], ["tech", "Гами й вправи", "Гами й арпеджіо з переліків грейдів, Ганон. Двічі чисто, і темп росте.", "play"], ["touch", "Дотик", "Рівність, зв'язність, голосно й тихо, мелодія над супроводом. Потрібен кабель USB.", null]];
 const TJ = [["jam", "Джем", "Соло під бас, ударні й акорди. Дванадцять форм, усі тональності, запис і розбір.", "jazz"], ["trade", "Перекличка", "Почути фразу й одразу відповісти нею, не зупиняючи ритму.", "jazz"], ["comp", "Акомпанемент", "Акорди під живий бас. Дві ноти або повні.", "jazz"], ["symbols", "Знаки акордів", "Dm7, G7, Cmaj7: побачити й натиснути.", "jazz"], ["jear", "Джазовий слух", "Свінг, септакорди й гармонічні ходи.", "jazz"]];
-export function drills(el) { put(el, h("div.stack", h("h1", "Тренажери"), h("p.soft", "Складність сама йде за твоєю точністю. Усе, крім читання з листа, зручно робити й без інструмента.")), h("section.stack", h("div.tiles", T.map(tile))), h("section.stack", h("h2", "Те, чого застосунок не бачить"), h("div.tiles", h("a.tile", { href: "#/self" }, h("b", "Перевір себе"), h("span.soft", "Руки, посадка, звук, педаль, виступ. Запиши себе й дай відповідь на кілька питань.")))), h("section.stack", h("div.row.between", h("h2", "Джаз"), h("button.btn", { onclick: takesDialog }, "Мої соло")), h("div.tiles", TJ.map(tile)))); }
-function tile([k, t, p, sk]) { return h("button.tile", { onclick: () => openDrill(k, k === "tech" ? techNow() || {} : {}, back("#/drills")) }, h("b", t), h("span.soft", p), h("span.lv", skill(S, sk) === null ? "Рівень підбереться сам" : `Рівень ${skill(S, sk).toFixed(1).replace(".", ",")} з 8`)); }
+export function drills(el) { put(el, h("div.stack", h("h1", "Тренажери"), h("p.soft", "Складність сама йде за твоєю точністю. Усе, крім читання з листа, зручно робити й без інструмента.")), h("section.stack", h("div.tiles", T.map(tile))), h("section.stack", h("h2", "Те, чого застосунок не бачить"), h("div.tiles", h("a.tile", { href: "#/self" }, h("b", "Перевір себе"), h("span.soft", "Руки, посадка, звук, педаль, виступ. Запиши себе й дай відповідь на кілька питань.")))), h("section.stack", h("div.row.between", h("h2", "Джаз"), h("div.row", h("button.btn", { onclick: () => tunesDialog((id) => openDrill("jam", { form: id }, back("#/drills"))) }, "Мої акорди"), h("button.btn", { onclick: takesDialog }, "Мої соло"))), h("div.tiles", TJ.map(tile)))); }
+function tile([k, t, p, sk]) { return h("button.tile", { onclick: () => openDrill(k, k === "tech" ? techNow() || {} : {}, back("#/drills")) }, h("b", t), h("span.soft", p), !sk ? null : h("span.lv", skill(S, sk) === null ? "Рівень підбереться сам" : `Рівень ${skill(S, sk).toFixed(1).replace(".", ",")} з 8`)); }
 
 /* ---------- Прогрес ---------- */
 export function progress(el, focus) {
@@ -134,6 +141,7 @@ export function settings(el) {
       row("Супровід у джазових п'єсах", "Бас, ударні й акорди.", seg([[true, "Так"], [false, "Ні"]], local.band !== false, (v) => { local.band = v; saveLocal(); }, "Супровід")),
       row("Я в навушниках", "Тоді мікрофон не чує супроводу, і його можна вмикати разом із розбором гри.", seg([[true, "Так"], [false, "Ні"]], !!local.phones, (v) => { local.phones = v; saveLocal(); }, "Навушники")),
       row("Затримка мікрофона", "Якщо граєш рівно, а застосунок каже «пізно», додай 20–40 мс.", h("label.row", h("input", { type: "number", min: -200, max: 300, step: 10, value: local.micLag, style: { width: "84px", "min-height": "44px", padding: "0 8px" }, onchange: (e) => { local.micLag = Math.max(-200, Math.min(300, +e.target.value || 0)); saveLocal(); } }), "мс"))),
+    remindBox(),
     h("section.panel", h("h2", "Вигляд"), row("Назви нот", null, seg([["ua", "До, ре, мі"], ["en", "C, D, E"]], local.names, (v) => { local.names = v; saveLocal(); }, "Назви нот")), row("Тема", null, seg([["auto", "Як у системі"], ["light", "Світла"], ["dark", "Темна"]], local.theme, theme, "Тема"))),
     h("section.panel.stack", h("h2", "Копії прогресу"), h("p", "Раз на день і перед кожною великою зміною застосунок сам зберігає копію на цьому пристрої. Ключ від GitHub до цих копій не дістає."), copyBox,
       h("div.row", h("button.btn", { onclick: () => { const a = h("a", { href: URL.createObjectURL(new Blob([exportText()], { type: "application/json" })), download: `lad-${dayKey()}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } }, "Зберегти у файл"), filePick(el)),
@@ -141,6 +149,12 @@ export function settings(el) {
       h("div", h("button.btn.quiet.danger", { style: { "margin-left": "-18px" }, onclick: () => { const d = dialog("Стерти весь прогрес?", h("p", "Зникнуть рівні, уроки, твори й картки на всіх під'єднаних пристроях. Копія лишиться в цьому списку."), h("div.row", h("button.btn", { onclick: () => d.close() }, "Лишити"), h("button.btn.danger", { onclick: async () => { d.close(); await reset(); toast("Прогрес стерто."); settings(el); } }, "Стерти"))); } }, "Стерти прогрес"))),
     h("p.soft.small", "Звук рояля: Salamander Grand Piano, Alexander Holm, CC BY 3.0. Нотний шрифт Bravura і шрифт Geologica: SIL OFL 1.1. Класика: набори Mutopia Project зі статусом суспільного надбання. ", h("a", { href: "#/method" }, "Метод і джерела"), `. Пристрій: ${device}.`));
   drawSync(syncBox); drawCopies(copyBox, el);
+}
+/** Щоденна подія в календарі: сповіщення надсилає він, а не сайт. */
+function remindBox() {
+  const t = h("input", { type: "time", id: "rem", value: local.remind || "19:00", required: true, onchange: () => { if (t.value) { local.remind = t.value; saveLocal(); links(); } } }), g = h("a.btn", { target: "_blank", rel: "noopener" }, "Google Календар"), links = () => { g.setAttribute("href", googleUrl(t.value || "19:00", pref("minutes", 20))); }; links();
+  const file = () => { const a = h("a", { href: URL.createObjectURL(new Blob([icsFor(t.value || "19:00", pref("minutes", 20))], { type: "text/calendar" })), download: "lad-nagaduvannia.ics" }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  return h("section.panel.stack", h("h2", "Нагадування"), h("p", "Додай щоденне заняття у свій календар, і телефон нагадуватиме сам. Вибери один спосіб, щоб не було двох подій."), h("div.field", { style: { "max-width": "180px" } }, h("label", { for: "rem" }, "О котрій"), t), h("div.row", g, h("button.btn", { onclick: file }, "Файл для іншого календаря")), h("p.soft.small", "Щоб змінити час, видали стару подію в календарі й додай нову."));
 }
 const WHY = { day: "", swap: "Перед заміною з іншого пристрою", reset: "Перед стиранням", restore: "Перед поверненням копії", import: "Перед додаванням файла" };
 async function drawCopies(box, el, all = false) {

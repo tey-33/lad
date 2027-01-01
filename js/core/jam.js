@@ -20,10 +20,12 @@ export const FORMS = {
   bossa: { t: "Босанова в мінорі", about: "Рівні вісімки, м'який синкопований супровід.", src: "Cm7 | Cm7 | Bb7 | Bb7 | Abmaj7 | Abmaj7 | Dm7b5 | G7b9", style: "bossa", bpm: 120, minor: true, cho: 2 },
   waltz: { t: "Джазовий вальс", about: "Свінг на три.", src: "Cmaj7 | Am7 | Dm7 | G7 | Em7 | A7 | Dm7 | G7", style: "waltz", bpm: 132, beats: 3, cho: 2 },
 };
+/** Власні форми користувача: їх підставляє екран джему. */
+let own = () => ({}); export const setOwn = (f) => { own = f; }; export const formBy = (id) => (typeof id === "object" ? id : FORMS[id] || own()[id]); export const allForms = () => ({ ...FORMS, ...own() });
 /** Знаки при ключі для форми в тональності: мінор на три бемолі темніший. */
 const fifthsOf = (key, minor) => { let f = parseKey(key).fifths - (minor ? 3 : 0); if (f < -6) f += 12; return f; };
 export function formOf(id, key = "C", cho) {
-  const F = FORMS[id], beats = F.beats || 4, semis = semisTo(key), fifths = fifthsOf(key, F.minor), src = moveChords(F.src, semis, fifths), bars = barsOf(src, beats), one = bars.length * beats, n = cho || F.cho, tonic = mod(semis, 12), segs = [];
+  const F = formBy(id), beats = F.beats || 4, semis = semisTo(key) - semisTo(F.home || "C"), fifths = fifthsOf(key, F.minor), src = moveChords(F.src, semis, fifths), bars = barsOf(src, beats), one = bars.length * beats, n = cho || F.cho, tonic = mod(semisTo(key), 12), segs = [];
   const base = parseChanges(src, bars).map((c) => ({ b: c.t / 480, d: c.d / 480, bar: c.bar, ch: c.ch })); for (let i = 0; i < n; i++) for (const s of base) segs.push({ ...s, b: s.b + i * one });
   const tn = spell(60 + tonic, fifths); return { ...F, id, key, src, beats, one, cho: n, total: one * n, bars: bars.length, base, segs, tonic, blues: F.blues ? tonic : null, keyName: STEPS[tn.step] + ({ 1: "#", "-1": "b" }[tn.alter] || "") + (F.minor ? "m" : ""), tn };
 }

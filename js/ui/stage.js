@@ -18,7 +18,9 @@ export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
   // час занять рахуємо лише поки людина щось робить
   const beat = () => { s.active = Date.now(); }; for (const e of ["pointerdown", "keydown"]) { addEventListener(e, beat); s.cleanup.push(() => removeEventListener(e, beat)); } s.beat = beat; beat();
   const tm = setInterval(() => { const now = Date.now(); if (!document.hidden && now - s.active < 45000) s.acc = (s.acc || 0) + (now - s.last) / 1000; s.last = now; if (s.acc >= 15) { track({ sec: Math.round(s.acc) }); s.acc = 0; } }, 1000);
-  s.cleanup.push(() => { clearInterval(tm); if (s.acc >= 1) track({ sec: Math.round(s.acc) }); });
+  // вкладку можуть закрити будь-якої миті: дописуємо час і рівні, щойно вона зникає з очей
+  const flush = () => { const sec = Math.round(s.acc || 0); s.acc = 0; track(sec ? { sec } : {}); }, hide = () => { if (document.hidden) flush(); };
+  addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hide); s.cleanup.push(() => { clearInterval(tm); removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hide); if (s.acc >= 1) flush(); });
   let wl; navigator.wakeLock?.request("screen").then((w) => { wl = w; }).catch(() => {}); s.cleanup.push(() => wl?.release?.().catch?.(() => {}));
   s.clear = () => { put(s.body); put(s.tools); put(s.kb); s.run?.destroy(); s.run = null; for (const f of s.once || []) f(); s.once = []; s.tools.hidden = false; s.kb.hidden = false; };
   s.once = []; live = s; return s;

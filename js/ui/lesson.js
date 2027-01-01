@@ -10,7 +10,8 @@ import { rng } from "../core/theory.js";
 import { weakSpot } from "../core/evaluate.js";
 import { S, save, track } from "../core/store.js";
 import { nudge } from "../core/state.js";
-import { review } from "../core/srs.js";
+import { review, dayKey } from "../core/srs.js";
+import { lessonAt } from "../core/part.js";
 import { getScore } from "./repo.js";
 import { patchPiece, piece, runCoach } from "./practice.js";
 import { choice, echoTask, buildTask, notesDrill, rhythmTask, earDrill, sightTask, mentalTask } from "./drills.js";
@@ -21,9 +22,9 @@ import { audio, hush, sequence, load, note } from "../audio/sound.js";
 export const scoreOf = (d) => (typeof d === "string" ? getScore(d) : d.tech ? techScore(...d.tech) : parseScore({ id: "x", title: "Вправа", tempo: 72, ...d }));
 
 export function openLesson(id, exit) {
-  const L = lessonById[id]; if (!L) return exit(); const s = stage({ title: L.title, exit, dots: L.steps.length }), res = []; let i = Math.min(S.lessons[id]?.done ? 0 : S.lessons[id]?.at || 0, L.steps.length - 1);
+  const L = lessonById[id]; if (!L) return exit(); const s = stage({ title: L.title, exit, dots: L.steps.length }), { i: i0, res } = lessonAt(S.lessons[id], L.steps.length); let i = i0;
   const save1 = (p) => { S.lessons[id] = { ...S.lessons[id], ...p, u: Date.now() }; save(); };
-  const next = (acc = 1) => { res[i] = acc; i++; if (!S.lessons[id]?.done) save1({ at: i }); step(); };
+  const next = (acc = 1) => { res[i] = acc; i++; save1({ at: i, res: Array.from(res, (x) => Math.round((x ?? 1) * 100) / 100), day: dayKey() }); step(); };
   const step = () => {
     if (i >= L.steps.length) return end(); s.setDots(L.steps.length, i); const x = L.steps[i];
     if (x.t === "say") return sayStep(x); if (x.t === "quiz") { const o = rng(id + i).shuffle(x.opts); return choice(s, { q: x.q, opts: o, right: o.indexOf(x.opts[0]), why: x.why }, next); }
@@ -59,7 +60,7 @@ export function openLesson(id, exit) {
     idle();
   };
   const end = () => {
-    const graded = res.filter((_, j) => L.steps[j]?.t !== "say"), acc = graded.length ? graded.reduce((a, b) => a + (b ?? 1), 0) / graded.length : 1; save1({ done: Date.now(), n: (S.lessons[id]?.n || 0) + 1, at: 0, acc: Math.max(S.lessons[id]?.acc || 0, acc) }); track({ did: `lesson:${id}`, blocks: 1 });
+    const graded = res.filter((_, j) => L.steps[j]?.t !== "say"), acc = graded.length ? graded.reduce((a, b) => a + (b ?? 1), 0) / graded.length : 1; save1({ done: Date.now(), n: (S.lessons[id]?.n || 0) + 1, at: 0, res: [], acc: Math.max(S.lessons[id]?.acc || 0, acc) }); track({ did: `lesson:${id}`, blocks: 1 });
     s.clear(); s.kb.hidden = true; s.setDots(L.steps.length, L.steps.length); const nx = nextLesson(), pc = L.steps.find((x) => x.addPiece)?.addPiece, bad = L.steps.map((x, j) => [x, j]).filter(([x, j]) => x.t !== "say" && (res[j] ?? 1) < 0.7);
     put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", "Урок пройдено"), h("p", `Точність уроку ${pct(acc)}.`), pc ? h("p", `«${getScore(pc).title}» додано до твоїх творів. Завтра план запропонує зіграти її на холодну.`) : null, bad.length ? h("p.soft", `Варто повторити: ${bad.map(([x]) => (x.h || x.q).toLowerCase()).slice(0, 3).join("; ")}.`) : null));
     put(s.tools, bad.length ? h("button.btn", { onclick: () => { i = bad[0][1]; step(); } }, "Повторити слабке") : null, nx ? h("button.btn", { onclick: () => openLesson(nx.id, exit) }, `Далі: ${nx.title}`) : null, h("button.btn.main", { onclick: exit }, "Готово"));

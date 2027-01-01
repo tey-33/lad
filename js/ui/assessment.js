@@ -7,6 +7,7 @@ import { S, save, track } from "../core/store.js";
 import { setSkill, SKILLS, SKILL_UA } from "../core/state.js";
 import { startUnit, startJazz } from "../content/course.js";
 import { nextLesson, gradeNow } from "./path.js";
+import { partOf, keepPart, dropPart } from "../core/part.js";
 import { GRADES } from "../core/grades.js";
 import { staff, rhythmTask, choice, echoTask, buildTask, sightTask } from "./drills.js";
 import { keyboard, fitRange } from "./keyboard.js";
@@ -22,9 +23,11 @@ const INTRO = { reading: ["Читання нот", "З'явиться нота. 
 
 export function openAssessment(exit, { plan = false } = {}) {
   ORDER = S.prefs.goal?.v === "classic" ? BASE : [...BASE, "jazz"];
-  const s = stage({ title: "Діагностика", exit, dots: ORDER.length }), out = {}; let prior = 1.5, k = 0;
+  const s = stage({ title: "Діагностика", exit, dots: ORDER.length }), old = partOf(S, "test"), out = {}; let prior = 1.5, k = 0; const sig = ORDER.join();
+  const keep = () => { keepPart(S, "test", { k, out: { ...out }, prior, sig }); save(true); };
   const begin = () => {
     s.clear(); s.kb.hidden = true; let ans = 1;
+    if (old?.k && old.sig === sig && old.k < ORDER.length) { put(s.body, h("div.mid.stack.lg", { style: { "max-width": "560px" } }, h("h2", "Продовжимо діагностику"), h("p", `Пройдено частин: ${old.k} з ${ORDER.length}. Їхні результати збережено.`))); put(s.tools, h("button.btn", { onclick: () => { dropPart(S, "test"); save(true); openAssessment(exit, { plan }); } }, "Почати спочатку"), h("button.btn.main", { onclick: () => { Object.assign(out, old.out); prior = old.prior; k = old.k; load(); section(); } }, "Продовжити")); return; }
     put(s.body, h("div.mid.stack.lg", { style: { "max-width": "640px" } }, h("h2", "Дізнаємось, звідки починати"), h("p", `${ORDER.length === 7 ? "Сім" : "Шість"} коротких перевірок, разом 7–10 хвилин. Завдання підлаштовуються: після правильної відповіді складніше, після помилки легше. Тому частину завдань ти не знатимеш, так і має бути.`),
       h("div.stack", h("h3", "Який у тебе досвід?"), seg([[0.5, "Ніколи не грав"], [1.5, "Трохи"], [3.2, "Рік-два"], [5, "Більше"]], 1.5, (v) => { ans = v; prior = v; }, "Досвід")),
       h("div.stack", h("h3", "На чому граєш зараз?"), h("p.soft", "Із піаніно через кабель або мікрофон виміряємо й справжню гру. На екранних клавішах цю частину пропустимо."), h("button.btn", { onclick: () => sourceDialog(), style: { "align-self": "start" } }, "Вибрати спосіб гри"))));
@@ -32,15 +35,15 @@ export function openAssessment(exit, { plan = false } = {}) {
   };
   const section = () => {
     s.setDots(ORDER.length, k); const key = ORDER[k]; if (!key) return end(); if (key === "play" && !hasPiano()) { k++; return section(); }
-    const [t, p] = INTRO[key]; s.clear(); s.kb.hidden = true; put(s.body, h("div.mid.stack", { style: { "max-width": "560px" } }, h("h2", t), h("p", p))); put(s.tools, h("button.btn.quiet", { onclick: () => { k++; section(); } }, "Пропустити частину"), h("button.btn.main", { onclick: () => loop(key) }, "Далі"));
+    const [t, p] = INTRO[key]; s.clear(); s.kb.hidden = true; put(s.body, h("div.mid.stack", { style: { "max-width": "560px" } }, h("h2", t), h("p", p))); put(s.tools, h("button.btn.quiet", { onclick: () => { k++; keep(); section(); } }, "Пропустити частину"), h("button.btn.main", { onclick: () => loop(key) }, "Далі"));
   };
   const loop = (key) => {
     const vals = Object.entries(out).filter(([k]) => k !== "jazz").map(([, v]) => v), start = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length + prior) / 2 * (key === "jazz" ? 0.6 : 1) : prior, est = new Estimator(start, 2), r = rng(Date.now()), lim = { reading: [6, 12], rhythm: [3, 5], ear: [6, 9], harmony: [4, 7], memory: [3, 4], play: [2, 4], jazz: [5, 8] }[key];
-    const next = () => { if (est.finished(...lim)) { out[key] = est.mean; k++; return section(); } const L = est.next(LV), add = (sc, guess = 0) => { est.add(L, Math.max(0, Math.min(1, sc)), guess); next(); }; TASK[key](s, L, r, add); };
+    const next = () => { if (est.finished(...lim)) { out[key] = est.mean; k++; keep(); return section(); } const L = est.next(LV), add = (sc, guess = 0) => { est.add(L, Math.max(0, Math.min(1, sc)), guess); next(); }; TASK[key](s, L, r, add); };
     next();
   };
   const end = () => {
-    const now = Date.now(); for (const [key, v] of Object.entries(out)) setSkill(S, key, v, now, { m: now }); if (Object.keys(out).length) S.tests[`t${now}`] = { v: Object.fromEntries(Object.entries(out).map(([a, b]) => [a, Math.round(b * 100) / 100])), u: now }; save(); track({ did: "test", blocks: 1 });
+    const now = Date.now(); dropPart(S, "test"); for (const [key, v] of Object.entries(out)) setSkill(S, key, v, now, { m: now }); if (Object.keys(out).length) S.tests[`t${now}`] = { v: Object.fromEntries(Object.entries(out).map(([a, b]) => [a, Math.round(b * 100) / 100])), u: now }; save(); track({ did: "test", blocks: 1 });
     s.clear(); s.kb.hidden = true; const sum = summary(out); if (!sum) { put(s.body, h("p.mid.msg", "Усі частини пропущено, тож рівень не виміряно.")); return put(s.tools, h("button.btn.main", { onclick: exit }, "Готово")); }
     S.prefs.start = { v: startUnit(sum.overall).id, u: now }; if (out.jazz !== undefined || !S.prefs.startJazz) S.prefs.startJazz = { v: startJazz(out.jazz ?? 0).id, u: now }; save();
     const u = nextLesson(), gr = GRADES[gradeNow()].name;

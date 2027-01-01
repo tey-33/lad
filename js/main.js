@@ -1,6 +1,6 @@
 import { h, put, icon, $ } from "./ui/dom.js";
-import { onStore, autoSync, sync, local, S } from "./core/store.js";
-import { startMidi, onInputChange, setSens } from "./audio/input.js";
+import { onStore, autoSync, sync, local, saveLocal, S } from "./core/store.js";
+import { startMidi, onInputChange, setSens, input } from "./audio/input.js";
 import { closeStage, chip, sourceDialog, liveStage } from "./ui/stage.js";
 import * as V from "./ui/views.js";
 import { openLesson } from "./ui/lesson.js";
@@ -24,7 +24,7 @@ function render() {
   if (!page) { location.hash = "#/"; return; } page(main); document.title = `${NAV.find((n) => n[0] === r)?.[1] || { settings: "Налаштування", method: "Метод", self: "Перевір себе" }[r]}, Лад`; if (!arg) scrollTo(0, 0); main.focus({ preventScroll: true });
 }
 addEventListener("hashchange", render);
-onInputChange(() => chip(src));
+onInputChange(() => { chip(src); if (input.source === "midi" && !local.cable) { local.cable = true; saveLocal(); } });
 onStore((why) => { if (document.body.classList.contains("stage")) return; if (why === "sync") { chrome(route); if (route === "settings") { const b = $("#syncst"); if (b) V.drawSync(b.parentElement); } } else if (why === "merge" && route !== "settings" && !document.querySelector("dialog[open]")) { const y = scrollY; render(); scrollTo(0, y); } });
 setSens(local.sens); render(); autoSync();
 // MIDI: якщо дозвіл уже є, під'єднуємось без запитань

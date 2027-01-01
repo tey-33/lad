@@ -1,6 +1,7 @@
 // Порівняння гри з нотами. Два режими: «чекаю на тебе» і «у темпі».
 
 import { Q } from "./score.js";
+import { balanceTip } from "./touch.js";
 
 const median = (a) => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -47,13 +48,13 @@ export function judge(sel, played, { bpm, offs = null, debias = false, window: w
   const pairs = [];
   ps.forEach((p, i) => exp.forEach((e, j) => { if (e.midi === p.midi && Math.abs(p.t - e.at) <= W) pairs.push([Math.abs(p.t - e.at), i, j]); }));
   pairs.sort((a, b) => a[0] - b[0]);
-  for (const [, i, j] of pairs) if (!ps[i].m && exp[j].state === "missed") { ps[i].m = exp[j]; exp[j].state = "ok"; exp[j].dt = ps[i].t - exp[j].at; exp[j].pt = ps[i].t; }
+  for (const [, i, j] of pairs) if (!ps[i].m && exp[j].state === "missed") { ps[i].m = exp[j]; exp[j].state = "ok"; exp[j].dt = ps[i].t - exp[j].at; exp[j].pt = ps[i].t; exp[j].vel = ps[i].vel; }
   const hit = exp.filter((e) => e.state === "ok"), bias = median(hit.map((e) => e.dt));
   const corr = debias ? clamp(bias, -0.2, 0.2) : 0;
   for (const e of hit) { e.dt -= corr; if (e.dt < -tol) e.state = "early"; else if (e.dt > tol) e.state = "late"; }
   if (offs) for (const e of hit) {
     const off = offs.find((o) => o.midi === e.midi && o.t > e.pt + 0.01);
-    if (off) e.hold = (off.t - e.pt) / sec(e.d);
+    if (off) { e.off = off.t; e.hold = (off.t - e.pt) / sec(e.d); }
   }
   const extra = ps.filter((p) => !p.m).filter((p) => p.t > -0.3).map((p) => { let near = exp[0]; for (const e of exp) if (Math.abs(e.at - p.t) < Math.abs(near.at - p.t)) near = e; return { midi: p.midi, t: p.t, bar: near ? near.bar : 0 }; });
   const bars = new Map(), B = (b) => { if (!bars.has(b)) bars.set(b, { bar: b, n: 0, bad: 0, off: 0 }); return bars.get(b); };
@@ -104,6 +105,7 @@ export function advice(rep) {
     else out.push("Ноти правильні, але ритм нерівний. Простукай уривок двома руками без клавіш.");
   }
   if (rep.short !== null && rep.short > 0.4) out.push("Довгі ноти відпускаєш зарано. Тримай клавішу до наступної.");
+  const bal = rep.cable ? balanceTip(rep.notes) : null; if (bal) out.push(bal);
   return out.slice(0, 2);
 }
 

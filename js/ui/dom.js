@@ -1,4 +1,6 @@
-// Маленькі помічники для розмітки.
+// Маленькі помічники для розмітки. Тут же назви нот у текстах переходять на C, D, E, якщо так вибрано.
+import { local } from "../core/store.js";
+import { latinNotes } from "../core/theory.js";
 export function h(tag, props = {}, ...kids) {
   const [name, ...cls] = tag.split("."), el = document.createElement(name || "div");
   if (cls.length) el.className = cls.join(" ");
@@ -14,7 +16,7 @@ export function h(tag, props = {}, ...kids) {
   }
   add(el, kids); return el;
 }
-const add = (el, kids) => { for (const c of kids.flat(9)) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : String(c)); };
+const add = (el, kids) => { for (const c of kids.flat(9)) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : local.names === "en" ? latinNotes(String(c)) : String(c)); };
 export const put = (el, ...kids) => { el.replaceChildren(); add(el, kids); return el; };
 export const $ = (s, r = document) => r.querySelector(s);
 const I = {

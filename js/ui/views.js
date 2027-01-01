@@ -126,9 +126,9 @@ function gradesBox(focus) {
     h("p.soft.small", "«Усе виконано» означає, що пора спробувати пробний іспит з учителем, а не що грейд складено. Застосунок не перевіряє звук і характер гри, стакато, хроматичну гаму в розбіжному русі, зменшений септакорд і спів на слух. Твори на іспиті беруть зі списку ABRSM. Грейдів 6–8 тут немає: для них потрібен живий учитель. Офіційні вимоги: ", h("a", { href: "https://www.abrsm.org/en-gb/instruments/piano", target: "_blank", rel: "noopener" }, "фортепіано"), ", ", h("a", { href: "https://www.abrsm.org/en-gb/instruments/jazz/jazz-piano", target: "_blank", rel: "noopener" }, "джазове фортепіано"), "."));
   if (focus) setTimeout(() => box.scrollIntoView(), 0); return box;
 }
-import { nm } from "./drills.js";
+import { nm, low } from "./drills.js";
 import { noteName, spell } from "../core/theory.js";
-const noteLabel = (id) => `${nm(+id.slice(1)).toLowerCase()} (${noteName(spell(+id.slice(1)), "en", true)}), ${id[0] === "R" ? "скрипковий" : "басовий"} ключ`;
+const noteLabel = (id) => `${low(nm(+id.slice(1)))} (${noteName(spell(+id.slice(1)), "en", true)}), ${id[0] === "R" ? "скрипковий" : "басовий"} ключ`;
 
 /* ---------- Налаштування ---------- */
 export function settings(el) {
@@ -142,7 +142,7 @@ export function settings(el) {
       row("Я в навушниках", "Тоді мікрофон не чує супроводу, і його можна вмикати разом із розбором гри.", seg([[true, "Так"], [false, "Ні"]], !!local.phones, (v) => { local.phones = v; saveLocal(); }, "Навушники")),
       row("Затримка мікрофона", "Якщо граєш рівно, а застосунок каже «пізно», додай 20–40 мс.", h("label.row", h("input", { type: "number", min: -200, max: 300, step: 10, value: local.micLag, style: { width: "84px", "min-height": "44px", padding: "0 8px" }, onchange: (e) => { local.micLag = Math.max(-200, Math.min(300, +e.target.value || 0)); saveLocal(); } }), "мс"))),
     remindBox(),
-    h("section.panel", h("h2", "Вигляд"), row("Назви нот", null, seg([["ua", "До, ре, мі"], ["en", "C, D, E"]], local.names, (v) => { local.names = v; saveLocal(); }, "Назви нот")), row("Тема", null, seg([["auto", "Як у системі"], ["light", "Світла"], ["dark", "Темна"]], local.theme, theme, "Тема"))),
+    h("section.panel", h("h2", "Вигляд"), row("Назви нот", local.names === "en" ? "Клавіші, завдання й пояснення: C, D, E, F, G, A, B." : "\u2060Клавіші, завдання й пояснення: до, ре, мі, фа, соль, ля, сі.", seg([["ua", "\u2060До, ре, мі"], ["en", "C, D, E"]], local.names, (v) => { local.names = v; saveLocal(); const y = scrollY; settings(el); scrollTo(0, y); }, "Назви нот")), row("Тема", null, seg([["auto", "Як у системі"], ["light", "Світла"], ["dark", "Темна"]], local.theme, theme, "Тема"))),
     h("section.panel.stack", h("h2", "Копії прогресу"), h("p", "Раз на день і перед кожною великою зміною застосунок сам зберігає копію на цьому пристрої. Ключ від GitHub до цих копій не дістає."), copyBox,
       h("div.row", h("button.btn", { onclick: () => { const a = h("a", { href: URL.createObjectURL(new Blob([exportText()], { type: "application/json" })), download: `lad-${dayKey()}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } }, "Зберегти у файл"), filePick(el)),
       h("details", h("summary", "Що робити, якщо ключ міг хтось побачити"), h("ol.tips", h("li", "Видали його: ", h("a", { href: "https://github.com/settings/personal-access-tokens", target: "_blank", rel: "noopener" }, "ключі на GitHub"), ". Він одразу перестане діяти."), h("li", "Тут натисни «Від'єднати цей пристрій», створи новий ключ і під'єднай усі пристрої."), h("li", "Якщо прогрес зіпсовано, поверни копію зі списку вище."))),

@@ -2,7 +2,7 @@
 import { h, put, icon, seg, dialog, pct, toast } from "./dom.js";
 import { tempoCtl, resultCard, doneNotes, reveal } from "./stage.js";
 import { Run } from "./run.js";
-import { board, every, timer, choice, buildTask, lvl } from "./drills.js";
+import { low, board, every, timer, choice, buildTask, lvl } from "./drills.js";
 import { tunesOf, readTune, guessKey, tuneForm } from "../core/tunes.js";
 import { formBy, allForms, setOwn, formOf, lick, lickCount, judgeTrade, TECH, techScore } from "../core/jam.js";
 import { KEYS12, STYLES, swung, swingFrac, bandEvents, analyzeSolo, analyzeComp, scaleOf, voicing, guides, symbolItem, jazzEarItem } from "../core/jazz.js";
@@ -58,7 +58,7 @@ export function jamTask(s, cfg = {}, done) {
   s.clear(); load(); const st = { form: "cblues", key: formBy(cfg.form || "cblues")?.home || "C", mode: "solo", guide: null, notes: null, parts: {}, ...cfg }; if (!formBy(st.form)) st.form = "cblues"; const f0 = formBy(st.form); st.bpm ??= f0.bpm; st.style ??= f0.style; st.cho ??= f0.cho; if (st.mode === "comp") st.guide ??= "voicing"; else st.guide ??= f0.blues ? "scale" : "chord";
   let F, on = null, rec = [], held = new Map(), take = null, seg0 = -1, tick, stopped = true; const go = timer(s), head = h("div"), chart = h("div.chart", { role: "img" }), msg = h("p.msg"), out = h("div"), lo = st.mode === "comp" ? 45 : 57, kb = board(s, lo, lo + (st.mode === "comp" ? 24 : 24), true);
   put(s.body, head, chart, msg, out); const comp = st.mode === "comp"; s.legend.text(comp ? { hR: "Сині: натисни разом" } : { tip: "Рожеві: звучать добре, грай будь-яку", hR: "Сині: звучать найкраще, грай будь-яку" }); s.help(comp ? "comp" : "jam", true);
-  const cells = []; const setup = () => { F = formOf(st.form, st.key, st.cho); cells.length = 0; chart.setAttribute("aria-label", `Акорди: ${F.src}`); chart.classList.toggle("wide", F.bars > 8); put(chart, Array.from({ length: F.bars }, (_, i) => { const c = h("div.cell", F.base.filter((x) => x.bar === i).map((x) => h("span", x.ch.nice))); cells.push(c); return c; })); put(head, h("div.row.between", h("div", h("h2", st.h || `${F.t}, ${keyText(F).toLowerCase()}`), h("p.soft", st.p || F.about)), local.jamGoal && st.mode === "solo" ? h("span.tag", `Мета: ${local.jamGoal.toLowerCase()}`) : null)); marks(F.segs[0]); };
+  const cells = []; const setup = () => { F = formOf(st.form, st.key, st.cho); cells.length = 0; chart.setAttribute("aria-label", `Акорди: ${F.src}`); chart.classList.toggle("wide", F.bars > 8); put(chart, Array.from({ length: F.bars }, (_, i) => { const c = h("div.cell", F.base.filter((x) => x.bar === i).map((x) => h("span", x.ch.nice))); cells.push(c); return c; })); put(head, h("div.row.between", h("div", h("h2", st.h || `${F.t}, ${low(keyText(F))}`), h("p.soft", st.p || F.about)), local.jamGoal && st.mode === "solo" ? h("span.tag", `Мета: ${local.jamGoal.toLowerCase()}`) : null)); marks(F.segs[0]); };
   const marks = (sg) => {
     kb.clear(); if (!sg) return; const all = (pcs, cls) => { for (let m = kb.lo; m <= kb.hi; m++) if (pcs.includes(mod(m, 12))) kb.mark(m, cls); };
     if (st.notes) return all(st.notes.map((x) => mod(x + F.tonic, 12)), "tip"); if (st.guide === "none") return;

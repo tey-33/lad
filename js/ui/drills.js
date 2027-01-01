@@ -21,6 +21,8 @@ import { jamTask, tradeDrill, symbolDrill, jazzEarDrill, techDrill } from "./jaz
 export const lvl = (k, d = 1.5) => Math.max(1, Math.min(8, Math.round(skill(S, k) ?? d)));
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 export const nm = (m, f = 0) => cap(noteName(typeof m === "number" ? spell(m, f) : m, local.names));
+/** Назва посеред речення: «до», але C лишається великою. */
+export const low = (t) => (local.names === "en" ? t : t.toLowerCase());
 
 /** Одна або кілька нот на стані: для карток і завдань. */
 export function staff(notes, clef, fifths = 0) {
@@ -46,7 +48,7 @@ export function notesDrill(s, { ids = noteIds(lvl("reading")), n = 20, title = "
   every(s, (e) => {
     if (lock) return; const m = +last.slice(1);
     if (e.midi === m) { const ms = performance.now() - t0; lock = true; if (!miss) { ok++; times.push(ms); } S.cards[last] = review(S.cards[last], miss ? 0 : ms < 1800 ? 3 : ms < 4500 ? 2 : 1, Date.now(), ms); part?.keep(i, ok); track({ notes: 1, ok: miss ? 0 : 1 }); kb.mark(m, "good"); msg.textContent = nm(m); msg.className = "msg ok"; go(next, miss ? 900 : 380); }
-    else { miss = true; kb.flash(e.midi, "wrong"); kb.mark(m, "tip"); msg.className = "msg bad"; msg.textContent = mod(e.midi - m, 12) === 0 ? `Це теж ${nm(m).toLowerCase()}, але інша октава.` : `Ти натиснув ${nm(e.midi).toLowerCase()}, а тут ${nm(m).toLowerCase()}.`; }
+    else { miss = true; kb.flash(e.midi, "wrong"); kb.mark(m, "tip"); msg.className = "msg bad"; msg.textContent = mod(e.midi - m, 12) === 0 ? `Це теж ${low(nm(m))}, але інша октава.` : `Ти натиснув ${low(nm(e.midi))}, а тут ${low(nm(m))}.`; }
   });
   load(); next();
 }
@@ -107,7 +109,7 @@ export function buildTask(s, it, done, { strict = false } = {}) {
   const paint = () => { kb.clear(); if (it.show || miss) it.answer.forEach((m, i) => kb.mark(m, "tip", it.fing?.[i])); got.forEach((m) => kb.mark(m, "hR")); }; expect(it.answer); kb.ensure(it.answer);
   const pcs = (a) => new Set([...a].map((m) => mod(m, 12)));
   const check = () => { const g = [...got]; if (chordMatch(it, g)) { lock = true; g.forEach((m) => kb.mark(m, "good")); msg.className = "msg ok"; msg.textContent = "Так."; track({ notes: g.length, ok: miss ? 0 : g.length }); if (g.length > 1) { muteFor(1.2); g.forEach((m) => note(m, { dur: 1, vel: 0.5 })); } go(() => done(miss ? 0.3 : 1), 900); return; }
-    if (pcs(g).size >= pcs(it.answer).size) { if (it.bass && pcs(g).size === pcs(it.answer).size && [...pcs(g)].every((x) => pcs(it.answer).has(x))) msg.textContent = `Ноти правильні, але внизу має бути ${nm(it.answer[0]).toLowerCase()}.`; else msg.textContent = "Не той набір нот. Рожеві клавіші показують відповідь."; miss = true; msg.className = "msg bad"; lock = true; g.filter((m) => !pcs(it.answer).has(mod(m, 12))).forEach((m) => kb.mark(m, "wrong")); go(() => { got = new Set(); lock = false; paint(); }, 1100); } };
+    if (pcs(g).size >= pcs(it.answer).size) { if (it.bass && pcs(g).size === pcs(it.answer).size && [...pcs(g)].every((x) => pcs(it.answer).has(x))) msg.textContent = `Ноти правильні, але внизу має бути ${low(nm(it.answer[0]))}.`; else msg.textContent = "Не той набір нот. Рожеві клавіші показують відповідь."; miss = true; msg.className = "msg bad"; lock = true; g.filter((m) => !pcs(it.answer).has(mod(m, 12))).forEach((m) => kb.mark(m, "wrong")); go(() => { got = new Set(); lock = false; paint(); }, 1100); } };
   every(s, (e) => { if (lock) return; if (e.src !== "midi" && e.src !== "mic" && got.has(e.midi)) got.delete(e.midi); else got.add(e.midi); paint(); clearTimeout(t); check(); if (e.src === "midi" || e.src === "mic") t = go(() => { if (!lock) { got = new Set(); paint(); } }, 2500); });
   put(s.body, h("div.mid.stack.lg", h("p.big-q", it.q), h("p.soft", { style: { "text-align": "center", "margin-inline": "auto" } }, it.answer.length > 1 ? "Можна натискати по одній ноті. Повторний дотик знімає ноту." : ""), msg)); put(s.tools, h("button.btn.quiet", { onclick: () => { miss = true; paint(); } }, "Показати")); paint();
 }

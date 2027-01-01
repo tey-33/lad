@@ -32,7 +32,7 @@ export function load() {
 }
 
 export function note(m, { at = 0, dur = 1.2, vel = 0.7, id = null } = {}) {
-  const ctx = audio(), t = Math.max(ctx.currentTime, at || 0); let src;
+  const ctx = audio(), t = Math.max(ctx.currentTime, at || 0); snd.onPlay?.(m, t, id); let src;
   let best = null; for (const k of snd.bank.keys()) if (best === null || Math.abs(k - m) < Math.abs(best - m)) best = k;
   const g = ctx.createGain(), amp = 0.25 + 0.75 * vel;
   if (best !== null && Math.abs(best - m) < 13) { src = ctx.createBufferSource(); src.buffer = snd.bank.get(best); src.playbackRate.value = 2 ** ((m - best) / 12); g.gain.setValueAtTime(amp, t); }

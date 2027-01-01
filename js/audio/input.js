@@ -3,6 +3,9 @@
 
 import { audio, heard, note, release, snd } from "./sound.js";
 import { Detector } from "./detector.js";
+import { Gate } from "./gate.js";
+
+const gate = new Gate(); snd.onPlay = (m, t, id) => gate.played(m, t, id !== null);
 
 const subs = new Set();
 export const input = { source: "touch", midi: null, midiNames: [], mic: null, micState: "off", level: 0, midiState: "idle", latency: 0 };
@@ -55,10 +58,10 @@ export async function startMic() {
     let base = null;
     const det = new Detector(ctx.sampleRate, {
       onLevel: (r) => { input.level = r; },
-      onNote: (e) => { const t = base + e.time - lat - (ctx.outputLatency || 0); for (const n of e.notes) emit({ type: "on", midi: n.midi, vel: 0.7, t, src: "mic", expected: n.expected, conf: n.conf }); },
+      onNote: (e) => { const t = base + e.time - lat - (ctx.outputLatency || 0); for (const n of e.notes) if (gate.pass(n.midi, t)) emit({ type: "on", midi: n.midi, vel: 0.7, t, src: "mic", expected: n.expected, conf: n.conf }); },
     });
     det.sens = input.sens || 1;
-    tap.port.onmessage = ({ data }) => { if (base === null) base = data.t - 512 / ctx.sampleRate; if (!input.muted) det.push(data.b); else det.push(new Float32Array(512)); };
+    tap.port.onmessage = ({ data }) => { if (base === null) base = data.t - 512 / ctx.sampleRate; det.push(data.b); };
     src.connect(tap);
     input.mic = { stream, src, tap, det }; input.micState = "on"; input.source = "mic"; changed();
     stream.getAudioTracks()[0].onended = () => stopMic();
@@ -74,9 +77,9 @@ export function stopMic() {
 export const setSens = (v) => { input.sens = v; if (input.mic) input.mic.det.sens = v; };
 /** Підказати мікрофонові, які ноти зараз доречні. */
 export const expect = (ms) => { input.want = ms; if (input.mic) input.mic.det.setExpected(ms); };
-/** Поки застосунок сам грає приклад, мікрофон не слухаємо. */
-let muteTimer; export function muteFor(sec) { input.muted = true; clearTimeout(muteTimer); muteTimer = setTimeout(() => { input.muted = false; }, sec * 1000 + 250); }
-export const unmute = () => { clearTimeout(muteTimer); input.muted = false; };
+/** Поки застосунок сам грає приклад, почуте мікрофоном не зараховуємо. */
+export const muteFor = (sec) => gate.close(audio().currentTime, sec + 0.25);
+export const unmute = () => { if (snd.ctx) gate.open(snd.ctx.currentTime); };
 export const hasPiano = () => input.source === "midi" || input.source === "mic";
 
 /* ---------- Клавіатура комп'ютера ---------- */

@@ -30,10 +30,10 @@ const JZ = [["trade", 1, "Перекличка", "Почути фразу й в�
 const jazzDrill = (n, now, shift = 0) => { const c = JZ.filter((x) => n >= x[1]), [kind, , title, why, min] = c[(dayNum(now) + shift) % c.length]; return { id: kind, kind, title, why, min }; };
 
 /**
- * opts: {minutes, away (без інструмента), lessons: один шлях [{id,unit,title,jazz}], goal: jazz|classic, jazzDone: скільки джазових уроків уже позаду,
+ * opts: {minutes, lessons: один шлях [{id,unit,title,jazz}], goal: jazz|classic, jazzDone: скільки джазових уроків уже позаду,
  *        tech: {cfg,title,why} гама на сьогодні або null, touch: чи грають через кабель (тоді раз на три дні замість гам дотик), check: {id,title,short} тема самоперевірки або null, pieces:{id:{title,level,tag}}, test: чи починати з діагностики, now}
  */
-export function buildPlan(state, { minutes = 20, away = false, lessons = [], goal = "classic", jazzDone, tech = null, theory = null, touch = false, check = null, pieces = {}, test = false, now = Date.now() } = {}) {
+export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic", jazzDone, tech = null, theory = null, touch = false, check = null, pieces = {}, test = false, now = Date.now() } = {}) {
   const out = [], today = dayKey(now); let left = minutes;
   const did = new Set(daySum(state, today).did);
   const push = (b, must) => { if (out.some((x) => x.id === b.id)) return; if (!must && left < b.min * 0.7) return; out.push({ ...b, done: did.has(b.id) }); left -= b.min; };
@@ -46,7 +46,7 @@ export function buildPlan(state, { minutes = 20, away = false, lessons = [], goa
 
   // 1. На холодну: вчорашнє без розігріву показує, що справді закріпилось
   const cold = active.find(([id, p]) => did.has(`cold:${id}`) || p.card && isDue(p.card, now) && dayNum(p.last || 0) < dayNum(now));
-  if (cold && !away) push({ id: `cold:${cold[0]}`, kind: "cold", piece: cold[0], title: pieces[cold[0]].title, why: "Одна спроба без розігріву. Вона чесно показує, що закріпилося за ніч.", min: 2 }, true);
+  if (cold) push({ id: `cold:${cold[0]}`, kind: "cold", piece: cold[0], title: pieces[cold[0]].title, why: "Одна спроба без розігріву. Вона чесно показує, що закріпилося за ніч.", min: 2 }, true);
 
   // 2. Картки, які пора повторити
   const due = Object.keys(state.cards).filter((id) => isDue(state.cards[id], now)).length;
@@ -66,7 +66,7 @@ export function buildPlan(state, { minutes = 20, away = false, lessons = [], goa
   const th = theory && !test && (!short || odd || !next); if (th) push({ id: `lesson:${theory.id}`, kind: "lesson", lesson: theory.id, theory: true, title: theory.title, why: theory.again ? "Теорія. Минулого разу було важко, тож повторимо." : `Теорія. ${theory.about}`, min: 4 }, true);
 
   // Між уроками обидва боки лишаються в пальцях: коли урок з основ, поруч джазова вправа; гами через день, у довгому занятті щодня
-  const nj = jazzDone ?? lessons.filter((l) => l.jazz && state.lessons[l.id]?.done).length, jb = goal === "jazz" && nj > 0 && !(next?.jazz && !hold) ? { ...jazzDrill(nj, now), jazz: true } : null, tb = touch && !away && dayNum(now) % 3 === 0 ? { id: "touch", kind: "touch", title: "Дотик", why: "Гучність і зв'язність: через кабель їх можна виміряти.", min: 4 } : tech && !away ? { id: "tech", kind: "tech", tech: tech.cfg, title: tech.title, why: tech.why, min: 4 } : null, long = minutes >= 35;
+  const nj = jazzDone ?? lessons.filter((l) => l.jazz && state.lessons[l.id]?.done).length, jb = goal === "jazz" && nj > 0 && !(next?.jazz && !hold) ? { ...jazzDrill(nj, now), jazz: true } : null, tb = touch && dayNum(now) % 3 === 0 ? { id: "touch", kind: "touch", title: "Дотик", why: "Гучність і зв'язність: через кабель їх можна виміряти.", min: 4 } : tech ? { id: "tech", kind: "tech", tech: tech.cfg, title: tech.title, why: tech.why, min: 4 } : null, long = minutes >= 35;
   // Самоперевірка раз на кілька днів: те, чого застосунок не бачить. У середньому занятті вона стає замість вправи
   const self = check && !test && gap !== null && gap < 4 && !short && !(th && !long);
   if (self) push({ id: `self:${check.id}`, kind: "self", topic: check.id, title: check.title, why: `Перевір себе. ${check.short}`, min: 4 }, true);
@@ -75,16 +75,15 @@ export function buildPlan(state, { minutes = 20, away = false, lessons = [], goa
   // 4. Робота над твором
   const work = active.find(([id]) => did.has(`piece:${id}`) || did.has(`mental:${id}`)) || active.find(([, p]) => pieceStage(p) !== "ready");
   const fresh = work ? null : pickPiece(state, pieces, goal, now);
-  if (fresh && !away) push({ id: `piece:${fresh}`, kind: "piece", piece: fresh, fresh: true, title: pieces[fresh].title, why: "Новий твір під твій рівень.", min: 7 });
-  if (work && !away) push({ id: `piece:${work[0]}`, kind: "piece", piece: work[0], title: pieces[work[0]].title, why: work[1].weak ? "Продовжимо з найслабшого місця." : "Працюємо уривками, потім разом.", min: 7 });
-  if (work && away) push({ id: `mental:${work[0]}`, kind: "mental", piece: work[0], title: `${pieces[work[0]].title} подумки`, why: "Дивишся в ноти, чуєш музику в голові, пальці рухаються на столі.", min: 5 });
+  if (fresh) push({ id: `piece:${fresh}`, kind: "piece", piece: fresh, fresh: true, title: pieces[fresh].title, why: "Новий твір під твій рівень.", min: 7 });
+  if (work) push({ id: `piece:${work[0]}`, kind: "piece", piece: work[0], title: pieces[work[0]].title, why: work[1].weak ? "Продовжимо з найслабшого місця." : "Працюємо уривками, потім разом.", min: 7 });
 
   // 5. Найслабша навичка, далі друга за слабкістю
   const drills = measured.map((k) => ({ id: DRILL[k].kind, ...DRILL[k], why: state.skills[k] ? val(k) <= low + 0.01 || !/найслабше/.test(DRILL[k].why) ? DRILL[k].why : `${SKILL_UA[k]}: підтягуємо по черзі.` : `${SKILL_UA[k]}: ще не вимірювали.` }));
   if (long && todo[1] && !rev && !test) push(lesson(todo[1], "Ще один крок, бо часу сьогодні більше."));
   push(drills[0]);
   // 6. Новий аркуш щодня: читання з листа росте лише від нових нот
-  if (!away) push({ id: "sight", kind: "sight", title: "Читання з листа", why: "Аркуш, якого ти ще не бачив. Граємо без зупинок.", min: 4 });
+  push({ id: "sight", kind: "sight", title: "Читання з листа", why: "Аркуш, якого ти ще не бачив. Граємо без зупинок.", min: 4 });
   for (const d of drills.slice(1)) { if (left < d.min * 0.7) break; push(d); }
   return { blocks: out, minutes: out.reduce((a, b) => a + b.min, 0), done: out.length > 0 && out.every((b) => b.done) };
 }

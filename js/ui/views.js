@@ -34,11 +34,11 @@ const setPref = (k, v) => { S.prefs[k] = { v, u: Date.now() }; save(); };
 
 /* ---------- Сьогодні ---------- */
 export function today(el) {
-  const mins = pref("minutes", 20), away = local.away ?? false, { blocks, cur, left, started } = planToday(), st = streakInfo(S), all = cur < 0;
-  const title = all ? "На сьогодні все" : `${started ? "Лишилося" : "Сьогодні,"} ${left} ${plural(left, "хвилина", "хвилини", "хвилин")}`, n = st.n;
+  const mins = pref("minutes", 20), { blocks, cur, left, started } = planToday(), st = streakInfo(S), all = cur < 0;
+  const title = all ? "На сьогодні все" : `${started ? "Лишилося" : "Сьогодні"} приблизно ${left} ${plural(left, "хвилина", "хвилини", "хвилин")}`, n = st.n;
   put(el, h("section.today.on-dark", local.wiped ? wipedNote(el) : null, h("div.today-head", h("div.stack", h("div.row", h("h1", title), n ? h(`span.strk${st.today ? ".on" : ""}`, `Стрік ${n} ${plural(n, "день", "дні", "днів")}`) : null), h("p.soft", all ? "Сон закріпить вивчене. Можна пограти щось для себе." : teacherNote(S, blocks)),
       h("div.row", all ? (canExtra() ? h("button.btn", { onclick: startExtra }, "Хочу ще") : null) : h("button.btn.main", { onclick: startSession }, icon("play"), started ? "Продовжити заняття" : "Почати заняття"))),
-    h("div.row", seg([[10, "10 хв"], [20, "20 хв"], [35, "35 хв"]], mins, (v) => { setPref("minutes", v); today(el); }, "Тривалість"), seg([[false, "З піаніно"], [true, "Без"]], away, (v) => { local.away = v; saveLocal(); today(el); }, "Чи є поруч інструмент"))),
+    h("div.row", seg([[10, "10 хв"], [20, "20 хв"], [35, "35 хв"]], mins, (v) => { setPref("minutes", v); today(el); }, "Тривалість"))),
     h("div.felt"), h("div.keys", blocks.map((b, i) => h(`button.pkey${b.done ? ".done" : ""}`, { onclick: () => launch(b) }, h("div.cap", i === cur ? h("span.now", { style: { color: "#fff" } }, started ? "Далі" : "Перше") : b.done ? h("span.tick", { style: { color: "#0a6446" } }, "Зроблено") : b.skip ? h("span", "Пропущено") : null, h("b", b.title), h("span", `${b.min} хв. ${b.done ? b.why : resume(b) || b.why}`)))))),
     h("section.facts", h("div", h("h2", n ? `Стрік ${n} ${plural(n, "день", "дні", "днів")}` : "Стрік"), week(), h("p.soft", streakText(st), st.best > n ? ` Найдовший: ${st.best}.` : "")), h("div", h("h2", "Рівень"), levelLine())),
     h("p.soft", "Хочеш вибрати самостійно? ", h("a", { href: "#/course" }, "Курс"), ", ", h("a", { href: "#/pieces" }, "твори"), " і ", h("a", { href: "#/drills" }, "тренажери"), " завжди відкриті й теж рахуються у стрік. Незрозумілі слова пояснює ", h("a", { href: "#/words" }, "словничок"), "."),

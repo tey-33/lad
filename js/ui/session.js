@@ -27,10 +27,10 @@ const home = () => { if (location.hash === "#/") dispatchEvent(new HashChangeEve
 
 /** Гама з переліку поточного грейду. */
 const tech = () => { const t = techNow(); return t && { cfg: { kind: t.kind, key: t.key, hand: t.hand }, title: techTitle(t.kind, t.key), why: `${HANDS[t.hand]}. ${GRADES[t.grade].name} просить темп ${t.bpm}.` }; };
-function opts() { const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), away: local.away ?? false, lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, check: nextCheck(S, TOPICS, { goal: goalOf(), away: local.away ?? false }), pieces: pieceMap() }; }
+function opts() { const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
 
 /* План складається раз на день і зберігається: завдання не міняються під час заняття, телефон і комп'ютер бачать той самий список. */
-const slot = () => `plan.${local.away ? "a" : "p"}`;
+const slot = () => "plan.p";
 const keep = (v) => { S.prefs[slot()] = { v, u: Date.now() }; save(true); };
 export function planToday() {
   const o = opts(), day = dayKey(), did = new Set(daySum(S, day).did), sig = ["теорія", o.minutes, o.goal, pref("start", ""), pref("startJazz", ""), measured()].join("|"); let v = S.prefs[slot()]?.v;

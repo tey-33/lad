@@ -17,7 +17,7 @@ test("злиття пристроїв: порядок не важить, ніч�
   const mk = (seed) => { const r = T.rng(seed), s = fresh(), dev = `d${seed}`; for (let i = 0; i < 40; i++) { const t = 1e12 + r.int(0, 1e9), k = r.pick(["cards", "lessons", "pieces"]); s[k][`k${r.int(0, 8)}`] = { v: r.int(0, 5), u: t }; } addDay(s, dev, { sec: seed * 10, notes: seed }, 1.7e12); setSkill(s, "ear", seed, 1e12 + seed); return s; }, srt = (o) => JSON.stringify(o, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
   const [a, b, c] = [mk(1), mk(2), mk(3)], x = merge(merge(a, b), c), y = merge(c, merge(b, a)); assert.equal(srt(x), srt(y)); assert.equal(srt(merge(x, x)), srt(x)); assert.equal(daySum(x, dayKey(1.7e12)).sec, 60); const z = fresh(); z.epoch = 5; assert.equal(Object.keys(merge(x, z).cards).length, 0); });
 test("серія днів: один пропуск на тиждень прощається", () => { const s = fresh(), now = Date.now(); for (const i of [0, 1, 3, 4]) addDay(s, "d", { sec: 300 }, now - i * DAY); assert.equal(streak(s, now), 4); });
-test("план: різні блоки, без інструмента немає гри з листа, зроблене лишається", () => { const s = fresh(), pieces = Object.fromEntries(PIECES.map((p) => [p.id, p])); s.pieces.ode1 = { on: true, u: 5, last: 0, card: { due: 0, s: 1, n: 1, l: 0 }, both: 0.7 }; for (const m of [10, 20, 35]) for (const away of [false, true]) { const p = buildPlan(s, { minutes: m, away, lessons: LESSONS, pieces }); assert.ok(p.blocks.length >= 2 && p.minutes <= m + 8, `${m} ${p.minutes}`); assert.equal(new Set(p.blocks.map((b) => b.id)).size, p.blocks.length); if (away) assert.ok(!p.blocks.some((b) => ["sight", "piece", "cold"].includes(b.kind))); }
+test("план: різні блоки, зроблене лишається", () => { const s = fresh(), pieces = Object.fromEntries(PIECES.map((p) => [p.id, p])); s.pieces.ode1 = { on: true, u: 5, last: 0, card: { due: 0, s: 1, n: 1, l: 0 }, both: 0.7 }; for (const m of [10, 20, 35]) { const p = buildPlan(s, { minutes: m, lessons: LESSONS, pieces }); assert.ok(p.blocks.length >= 2 && p.minutes <= m + 8, `${m} ${p.minutes}`); assert.equal(new Set(p.blocks.map((b) => b.id)).size, p.blocks.length); }
   s.pieces.ode1.last = Date.now(); s.pieces.ode1.card.due = 1e6; addDay(s, "d", { did: "cold:ode1" }); assert.ok(buildPlan(s, { minutes: 20, lessons: LESSONS, pieces }).blocks.find((b) => b.kind === "cold")?.done); });
 test("діагностика: завдання коректні на всіх рівнях", () => { for (let i = 0; i < 300; i++) { const r = T.rng(i), L = LV[i % 8], a = readingItem(L, r), e = earItem(L, r), hh = harmonyItem(L, r), m = memoryItem(L, r); assert.ok(a.answer.length); for (const q of [e, hh]) if (q.opts) { assert.equal(new Set(q.opts).size, q.opts.length); assert.ok(q.right >= 0 && q.right < q.opts.length); } else assert.ok(q.echo || chordMatch(q, q.answer)); assert.equal(seqScore(m.phrase, m.phrase), 1); } });
 test("діагностика: знаходить справжній рівень із малою похибкою", () => { let err = 0, n = 0; for (let k = 0; k < 160; k++) { const r = T.rng(k + 7), real = 0.5 + (k % 15) * 0.5, est = new Estimator(1.5, 2); let i = 0; while (!est.finished(6, 12) && i++ < 20) { const L = est.next(LV); est.add(L, r() < 1 / (1 + Math.exp(-1.7 * (real - L + 0.5))) ? 1 : 0, 0.02); } err += Math.abs(est.mean - real); n++; } assert.ok(err / n < 0.75, `похибка ${err / n}`); });
@@ -46,7 +46,7 @@ test("план одним шляхом: один новий урок, джазо
   const s = fresh(), pieces = Object.fromEntries(PIECES.map((p) => [p.id, p])), day = 864e5, base = new Date(2027, 0, 5, 12).getTime(), L = pathUnits().flatMap((u) => u.lessons), tech = { cfg: { kind: "scale", key: "C", hand: "both" }, title: "Гама", why: "Так." }, mk = (o) => buildPlan(s, { lessons: L, goal: "jazz", pieces, now: base, ...o });
   assert.equal(mk({}).blocks.filter((b) => b.jazz).length, 0, "до першого джазового уроку джазових вправ немає");
   L.slice(0, 8).forEach((l) => { s.lessons[l.id] = { done: base - 2 * day, n: 1, acc: 1, u: 1 }; }); addDay(s, "d", { did: "x" }, base - day); addDay(s, "d", { did: "x" }, base - 2 * day);
-  for (const now of [base, base + day]) for (const away of [false, true]) { const p = mk({ minutes: 20, away, tech, now: now }), n = p.blocks.filter((b) => b.kind === "lesson"); assert.equal(n.length, 1); assert.equal(n[0].lesson, L[8].id); assert.ok(p.blocks.some((b) => b.jazz) || p.blocks.some((b) => b.kind === "tech")); if (away) assert.ok(!p.blocks.some((b) => b.kind === "tech")); assert.ok(p.minutes <= 28); }
+  for (const now of [base, base + day]) { const p = mk({ minutes: 20, tech, now: now }), n = p.blocks.filter((b) => b.kind === "lesson"); assert.equal(n.length, 1); assert.equal(n[0].lesson, L[8].id); assert.ok(p.blocks.some((b) => b.jazz) || p.blocks.some((b) => b.kind === "tech")); assert.ok(p.minutes <= 28); }
   assert.notEqual(mk({ tech }).blocks.some((b) => b.kind === "tech"), mk({ tech, now: base + day }).blocks.some((b) => b.kind === "tech"));
   const big = mk({ minutes: 35, tech }); assert.equal(big.blocks.filter((b) => b.kind === "lesson").length, 2); assert.ok(big.blocks.some((b) => b.kind === "tech") && big.blocks.some((b) => b.jazz && b.kind !== "lesson"));
   assert.equal(mk({ minutes: 10, tech }).blocks.filter((b) => b.kind === "lesson").length, 1); assert.ok(!buildPlan(s, { lessons: LESSONS, pieces, now: base }).blocks.some((x) => x.jazz)); assert.equal(startJazz(0).id, "j1");
@@ -80,11 +80,11 @@ test("стрік: найдовший, запасний день, два проп
 });
 test("учитель: два місяці занять без порожніх днів, нові твори задає сам, важке повертає", () => {
   const all = pathUnits().flatMap((u) => u.lessons), tech = { cfg: {}, title: "Гама", why: "Так." }, pieces = Object.fromEntries(PIECES.map((p) => [p.id, { ...p, tag: p.jazz ? "jazz" : "x" }]));
-  for (const minutes of [10, 20, 35]) for (const away of [false, true]) {
+  for (const minutes of [10, 20, 35]) {
     const s = fresh(), kinds = new Set(), given = []; let now = new Date(2027, 0, 4, 18).getTime(), reviews = 0;
     for (let d = 0; d < 60; d++, now += DAY) {
       if (d === 30) now += 5 * DAY;
-      const o = { minutes, away, lessons: all, goal: "jazz", tech: d > 12 ? tech : null, pieces, test: d === 0, now }, p = buildPlan(s, o);
+      const o = { minutes, lessons: all, goal: "jazz", tech: d > 12 ? tech : null, pieces, test: d === 0, now }, p = buildPlan(s, o);
       assert.ok(p.blocks.length >= 2, `день ${d}: ${p.blocks.length}`); assert.ok(p.minutes <= minutes + 10, `день ${d}: ${p.minutes} з ${minutes}`); assert.equal(new Set(p.blocks.map((b) => b.id)).size, p.blocks.length);
       const t = teacherNote(s, p.blocks, now); assert.ok(t.length > 10 && !/undefined|null|NaN/.test(t), t); if (d === 30) assert.equal(p.blocks.find((b) => b.review)?.review, "gap");
       for (const b of p.blocks) {
@@ -95,7 +95,7 @@ test("учитель: два місяці занять без порожніх �
       }
       const e = extraBlock(s, p.blocks, o); if (e) assert.ok(!p.blocks.some((b) => b.id === e.id));
     }
-    if (!away && minutes > 10) assert.ok(given.length >= 5 && given.every((id) => Math.abs(pieces[id].level - 2) <= 2), `${minutes}: ${given}`); if (minutes > 10) assert.ok(reviews > 1 && kinds.size >= 5, `${minutes} ${away} ${[...kinds]} ${reviews}`); void all;
+    if (minutes > 10) assert.ok(given.length >= 5 && given.every((id) => Math.abs(pieces[id].level - 2) <= 2), `${minutes}: ${given}`); if (minutes > 10) assert.ok(reviews > 1 && kinds.size >= 5, `${minutes} ${[...kinds]} ${reviews}`); void all;
   }
   assert.equal(pickPiece(fresh(), pieces, "jazz"), null);
   const r = fresh(); setSkill(r, "reading", 4.3, 1, { m: 1 }); setSkill(r, "rhythm", 0.4, 1, { m: 1 }); setSkill(r, "memory", 0.5, 1, { m: 1 }); assert.ok(pieces[pickPiece(r, pieces, "classic")].level <= 2, "лише читання не робить твір легким");
@@ -109,7 +109,7 @@ test("гами записано правильно: кожен ступінь н
 import { TOPICS } from "../js/content/selfcheck.js"; import { nextCheck, resultOf } from "../js/core/selfcheck.js"; import { lessonById as LB } from "../js/content/course.js";
 test("самоперевірка: теми повні, розклад не частіше ніж раз на три дні, невдале повертається за тиждень", () => {
   assert.equal(new Set(TOPICS.map((t) => t.id)).size, TOPICS.length); for (const t of TOPICS) { assert.ok(t.how.length && t.task && t.checks.length >= 3 && t.checks.every((c) => c.length === 2 && c[0].endsWith("?") && c[1])); assert.ok(t.after ? LB[t.after] : t.from >= 0, t.id); assert.ok(t.rec !== "video" || t.shot, t.id); }
-  const s = fresh(), d = 864e5, t0 = new Date(2027, 0, 5, 12).getTime(), L = pathUnits().flatMap((u) => u.lessons); assert.equal(nextCheck(s, TOPICS, { now: t0 }).id, "seat"); assert.equal(nextCheck(s, TOPICS, { now: t0, away: true }), null);
+  const s = fresh(), d = 864e5, t0 = new Date(2027, 0, 5, 12).getTime(), L = pathUnits().flatMap((u) => u.lessons); assert.equal(nextCheck(s, TOPICS, { now: t0 }).id, "seat");
   s.prefs["self.seat"] = { v: { at: t0, bad: [1] }, u: 1 }; L.slice(0, 80).forEach((l) => { s.lessons[l.id] = { done: t0 - d, n: 1, acc: 1, u: 1 }; }); addDay(s, "d", { did: "x" }, t0);
   assert.equal(nextCheck(s, TOPICS, { now: t0 + 2 * d }), null); assert.equal(nextCheck(s, TOPICS, { now: t0 + 3 * d }).id, "hand"); assert.equal(nextCheck(s, TOPICS, { now: t0 + 7 * d }).id, "seat"); assert.equal(nextCheck(s, TOPICS.filter((t) => t.id === "copy"), { now: t0 + 9 * d, goal: "classic" }), null);
   const seen = new Set(); for (let i = 3; i < 60; i++) { const now = t0 + i * d, c = nextCheck(s, TOPICS, { now }), p = buildPlan(s, { lessons: L, goal: "jazz", check: c, now: t0 + d, minutes: 20 }); assert.equal(p.blocks.filter((b) => b.kind === "self").length, c ? 1 : 0); assert.ok(p.minutes <= 28); if (c) { seen.add(c.id); s.prefs[`self.${c.id}`] = { v: { at: now, bad: [] }, u: now }; } }

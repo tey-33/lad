@@ -53,6 +53,8 @@ export function streakInfo(state, now = Date.now()) {
 }
 export const streak = (state, now) => streakInfo(state, now).n;
 
+/** Скільки уроків курсу пройдено: теми теорії рахуємо окремо. */
+export const doneCount = (state) => Object.entries(state.lessons).filter(([id, l]) => l.done && !id.startsWith("t.")).length;
 export const skill = (state, k) => state.skills[k]?.v ?? null;
 export function setSkill(state, k, v, now = Date.now(), extra = {}) { state.skills[k] = { ...state.skills[k], v: Math.max(0, Math.min(8, Math.round(v * 100) / 100)), ...extra, u: now }; }
 /** Тренажер рухає рівень потроху: вправа рівня lvl з точністю acc. */

@@ -3,7 +3,8 @@ import { dayNum } from "./srs.js";
 
 export const resultOf = (state, id) => state.prefs[`self.${id}`]?.v || null;
 /** Чи тема вже на часі. */
-export const ready = (state, t, goal = "jazz") => (!t.jazz || goal === "jazz") && (t.after ? !!state.lessons[t.after]?.done : Object.values(state.lessons).filter((l) => l.done).length >= t.from);
+import { doneCount } from "./state.js";
+export const ready = (state, t, goal = "jazz") => (!t.jazz || goal === "jazz") && (t.after ? !!state.lessons[t.after]?.done : doneCount(state) >= t.from);
 /** Через скільки днів перевірити знову: є що поправити, то за тиждень, інакше за місяць. */
 export const again = (r) => (r.bad.length || r.dim?.length ? 7 : 28);
 /** Тема на сьогодні або null. Не частіше, ніж раз на три дні: спершу невдалі, яким настав час, далі нові, далі решта. */

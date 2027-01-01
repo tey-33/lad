@@ -2,7 +2,7 @@
 import { h, put, icon, seg, dialog, pct, toast } from "./dom.js";
 import { tempoCtl, resultCard, doneNotes, reveal } from "./stage.js";
 import { Run } from "./run.js";
-import { low, board, every, timer, choice, buildTask, lvl } from "./drills.js";
+import { taught, low, board, every, timer, choice, buildTask, lvl } from "./drills.js";
 import { tunesOf, readTune, guessKey, tuneForm } from "../core/tunes.js";
 import { formBy, allForms, setOwn, formOf, lick, lickCount, judgeTrade, TECH, techScore } from "../core/jam.js";
 import { KEYS12, STYLES, swung, swingFrac, bandEvents, analyzeSolo, analyzeComp, scaleOf, voicing, guides, symbolItem, jazzEarItem } from "../core/jazz.js";
@@ -159,10 +159,10 @@ const tradeLvl = () => Math.max(1, Math.min(5, Math.round(lvl("jazz") * 0.7)));
 export function tradeDrill(s, { n = 6, part } = {}, done) { const d = Math.floor(Date.now() / 864e5); tradeTask(s, { level: tradeLvl(), n, part, key: lvl("jazz") < 3 ? "C" : ["C", "F", "G", "Bb"][d % 4], form: lvl("jazz") > 4 ? "cblues" : "one" }, done); }
 
 /* ---------- Знаки акордів і джазовий слух ---------- */
-export function symbolDrill(s, { n = 8, level, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Правильно ${Math.round(sum)} з ${n}.` }); } s.setDots(n, i); const L = level || Math.max(1, Math.min(8, lvl("jazz") + [0, 1, 0, -1][i % 4])), it = symbolItem(L, rng(Date.now())); buildTask(s, it, (a) => { sum += a; i++; part?.keep(i, sum); nudge(S, "jazz", L, a); step(); }); }; step(); }
+export function symbolDrill(s, { n = 8, level, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Правильно ${Math.round(sum)} з ${n}.` }); } s.setDots(n, i); const L = level || taught(s, "symbols", Math.max(1, Math.min(8, lvl("jazz") + [0, 1, 0, -1][i % 4]))), it = symbolItem(L, rng(Date.now())); buildTask(s, it, (a) => { sum += a; i++; part?.keep(i, sum); nudge(S, "jazz", L, a); step(); }); }; step(); }
 /** Послухати вісімки з ударними: відчути різницю між свінгом і рівним рухом. */
 export function feel(frac) { const ctx = audio(), t = ctx.currentTime + 0.12, q = 0.5; load(); muteFor(4.4); [60, 63, 65, 66, 67, 70, 67, 65, 63, 65, 67, 63, 60, 63, 60].forEach((m, i) => { const k = i >> 1; note(m, { at: t + (k + (i % 2 ? frac : 0)) * q, dur: 0.22, vel: i % 2 ? 0.6 : 0.8 }); }); for (let k = 0; k < 8; k++) { hitDrum(ctx, snd.master, "ride", t + k * q, 0.5); if (k % 2) { hitDrum(ctx, snd.master, "hat", t + k * q, 0.5); hitDrum(ctx, snd.master, "ride", t + (k + frac) * q, 0.35); } } }
-export function jazzEarDrill(s, { n = 8, level, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Правильно ${Math.round(sum)} з ${n}.` }); } s.setDots(n, i); const L = level || Math.max(1, Math.min(8, lvl("jazz") + [0, 1, 0, -1][i % 4])), it = jazzEarItem(L, rng(Date.now())); choice(s, { ...it, hear: it.feel ? () => feel(it.feel) : null, quick: true }, (a) => { sum += a; i++; part?.keep(i, sum); nudge(S, "jazz", L, a); step(); }); }; step(); }
+export function jazzEarDrill(s, { n = 8, level, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Правильно ${Math.round(sum)} з ${n}.` }); } s.setDots(n, i); const L = level || taught(s, "jear", Math.max(1, Math.min(8, lvl("jazz") + [0, 1, 0, -1][i % 4]))), it = jazzEarItem(L, rng(Date.now())); choice(s, { ...it, hear: it.feel ? () => feel(it.feel) : null, quick: true }, (a) => { sum += a; i++; part?.keep(i, sum); nudge(S, "jazz", L, a); step(); }); }; step(); }
 
 /* ---------- Гами й вправи з драбинкою темпу ---------- */
 const HAND = [["L", "Ліва"], ["both", "Обидві"], ["R", "Права"]], bestOf = (id) => S.prefs[`tech.${id}`]?.v || 0;

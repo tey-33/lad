@@ -10,6 +10,9 @@ import { earItem, harmonyItem, chordMatch, seqScore } from "../core/assess.js";
 import { judge } from "../core/evaluate.js";
 import { review, pickNext } from "../core/srs.js";
 import { nudge, skill } from "../core/state.js";
+import { allowed } from "../core/teach.js";
+import { lessonById } from "../content/course.js";
+import { openLesson } from "./lesson.js";
 import { partOf, keepPart, dropPart } from "../core/part.js";
 import { S, save, track, local } from "../core/store.js";
 import { listen, expect, input, muteFor, hasPiano, pc } from "../audio/input.js";
@@ -19,6 +22,8 @@ import { touchDrill } from "./touch.js";
 import { jamTask, tradeDrill, symbolDrill, jazzEarDrill, techDrill } from "./jazz.js";
 
 export const lvl = (k, d = 1.5) => Math.max(1, Math.min(8, Math.round(skill(S, k) ?? d)));
+/** Рівень вправи, обмежений пройденим. Чого бракує для вищого, скажемо наприкінці. */
+export const taught = (s, kind, want) => { const a = allowed(S, kind, want); if (a.need) s.need = a.need; return a.level; };
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 export const nm = (m, f = 0) => cap(noteName(typeof m === "number" ? spell(m, f) : m, local.names));
 /** Назва посеред речення: «до», але C лишається великою. */
@@ -37,7 +42,7 @@ export const timer = (s) => { const ids = new Set(), stop = () => { ids.forEach(
 /* ---------- Картки з нотами ---------- */
 const SETS = { 1: [["R", "C4", "G4"]], 2: [["R", "C4", "G5"], ["L", "F3", "C4"]], 3: [["R", "C4", "G5"], ["L", "G2", "C4"]], 4: [["R", "A3", "A5"], ["L", "E2", "C4"]], 5: [["R", "A3", "C6", 1], ["L", "C2", "E4", 1]] };
 export function noteIds(level) { return (SETS[Math.min(5, level)] || SETS[5]).flatMap(([c, a, b, ch]) => { const o = []; for (let m = M(a); m <= M(b); m++) if (ch || !isBlack(m)) o.push(c + m); return o; }); }
-export function notesDrill(s, { ids = noteIds(lvl("reading")), n = 20, title = "Натисни цю ноту", part } = {}, done) {
+export function notesDrill(s, { ids = noteIds(taught(s, "notes", lvl("reading"))), n = 20, title = "Натисни цю ноту", part } = {}, done) {
   s.clear(); s.help("notes"); const ms = ids.map((x) => +x.slice(1)), kb = board(s, Math.min(...ms), Math.max(...ms)), q = h("p.big-q", title), box = h("div.mid.stack"), msg = h("p.msg"), go = timer(s);
   put(s.body, box); s.tools.hidden = true; let i = part?.i || 0, last = null, t0 = 0, ok = part?.sum || 0, miss = false, lock = true, times = []; const recent = [];
   const next = () => {
@@ -79,7 +84,7 @@ export function rhythmTask(s, { score, h: head = "Простукай ритм", 
   put(s.tools, h("button.btn.main", { onclick: start }, icon("play"), "Почати"), h("button.btn", { onclick: hear }, icon("ear"), "Послухати"), tries > 1 ? tempoCtl(() => bpm, (v) => { bpm = v; }, Math.max(120, score.tempo)) : null);
 }
 export function rhythmDrill(s, { n = 4, two = false, part } = {}, done) {
-  let i = part?.i || 0, sum = part?.sum || 0, L = lvl("rhythm"); const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Середня точність ${pct(sum / n)}.` }); } s.setDots(n, i); rhythmTask(s, { score: rhythmSheet(L, Date.now() + i, { two: two || (L >= 3 && i % 2 === 1) }), h: i ? "Наступний ритм" : "Простукай ритм" }, (r) => { sum += r.acc; i++; part?.keep(i, sum); nudge(S, "rhythm", L, r.acc); L = lvl("rhythm"); step(); }); }; step();
+  let i = part?.i || 0, sum = part?.sum || 0, L = taught(s, "rhythm", lvl("rhythm")); const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Середня точність ${pct(sum / n)}.` }); } s.setDots(n, i); rhythmTask(s, { score: rhythmSheet(L, Date.now() + i, { two: two || (L >= 3 && i % 2 === 1) }), h: i ? "Наступний ритм" : "Простукай ритм" }, (r) => { sum += r.acc; i++; part?.keep(i, sum); nudge(S, "rhythm", L, r.acc); L = taught(s, "rhythm", lvl("rhythm")); step(); }); }; step();
 }
 
 /* ---------- Запитання з варіантами ---------- */
@@ -100,7 +105,7 @@ export function echoTask(s, { seq, h: head = "Повтори на клавіша
   put(s.body, h("div.mid.stack.lg", h("p.big-q", head), dots, msg)); put(s.tools, silent ? null : h("button.btn", { onclick: hear }, icon("ear"), "Ще раз")); draw(); load(); if (silent) { msg.textContent = "Зіграй"; ready(); } else go(hear, 350);
 }
 const earOne = (s, L, done) => { const it = earItem(L, rng(Date.now())); if (it.echo) echoTask(s, { seq: it.echo, h: "Повтори мелодію на слух" }, done); else choice(s, { ...it, quick: true }, done); };
-export function earDrill(s, { n = 8, level, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Правильно ${Math.round(sum)} з ${n}.` }); } s.setDots(n, i); const L = level || Math.max(1, Math.min(8, lvl("ear") + [0, 1, 0, -1][i % 4])); earOne(s, L, (a) => { sum += a; i++; part?.keep(i, sum); nudge(S, "ear", L, a); step(); }); }; step(); }
+export function earDrill(s, { n = 8, level, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Правильно ${Math.round(sum)} з ${n}.` }); } s.setDots(n, i); const L = level || taught(s, "ear", Math.max(1, Math.min(8, lvl("ear") + [0, 1, 0, -1][i % 4]))); earOne(s, L, (a) => { sum += a; i++; part?.keep(i, sum); nudge(S, "ear", L, a); step(); }); }; step(); }
 
 /* ---------- Акорди: набрати на клавіатурі ---------- */
 export function buildTask(s, it, done, { strict = false } = {}) {
@@ -109,14 +114,14 @@ export function buildTask(s, it, done, { strict = false } = {}) {
   const paint = () => { kb.clear(); if (it.show || miss) it.answer.forEach((m, i) => kb.mark(m, "tip", it.fing?.[i])); got.forEach((m) => kb.mark(m, "hR")); }; expect(it.answer); kb.ensure(it.answer);
   const pcs = (a) => new Set([...a].map((m) => mod(m, 12)));
   const check = () => { const g = [...got]; if (chordMatch(it, g)) { lock = true; g.forEach((m) => kb.mark(m, "good")); msg.className = "msg ok"; msg.textContent = "Так."; track({ notes: g.length, ok: miss ? 0 : g.length }); if (g.length > 1) { muteFor(1.2); g.forEach((m) => note(m, { dur: 1, vel: 0.5 })); } go(() => done(miss ? 0.3 : 1), 900); return; }
-    if (pcs(g).size >= pcs(it.answer).size) { if (it.bass && pcs(g).size === pcs(it.answer).size && [...pcs(g)].every((x) => pcs(it.answer).has(x))) msg.textContent = `Ноти правильні, але внизу має бути ${low(nm(it.answer[0]))}.`; else msg.textContent = "Не той набір нот. Рожеві клавіші показують відповідь."; miss = true; msg.className = "msg bad"; lock = true; g.filter((m) => !pcs(it.answer).has(mod(m, 12))).forEach((m) => kb.mark(m, "wrong")); go(() => { got = new Set(); lock = false; paint(); }, 1100); } };
+    if (pcs(g).size >= pcs(it.answer).size) { if (it.bass && pcs(g).size === pcs(it.answer).size && [...pcs(g)].every((x) => pcs(it.answer).has(x))) msg.textContent = `Ноти правильні, але внизу має бути ${low(nm(it.answer[0]))}.`; else msg.textContent = "Не той набір нот. Рожеві клавіші показують відповідь."; miss = true; if (it.tip) msg.textContent += ` ${it.tip}`; msg.className = "msg bad"; lock = true; g.filter((m) => !pcs(it.answer).has(mod(m, 12))).forEach((m) => kb.mark(m, "wrong")); go(() => { got = new Set(); lock = false; paint(); }, 1100); } };
   every(s, (e) => { if (lock) return; if (e.src !== "midi" && e.src !== "mic" && got.has(e.midi)) got.delete(e.midi); else got.add(e.midi); paint(); clearTimeout(t); check(); if (e.src === "midi" || e.src === "mic") t = go(() => { if (!lock) { got = new Set(); paint(); } }, 2500); });
-  put(s.body, h("div.mid.stack.lg", h("p.big-q", it.q), h("p.soft", { style: { "text-align": "center", "margin-inline": "auto" } }, it.answer.length > 1 ? "Можна натискати по одній ноті. Повторний дотик знімає ноту." : ""), msg)); put(s.tools, h("button.btn.quiet", { onclick: () => { miss = true; paint(); } }, "Показати")); paint();
+  put(s.body, h("div.mid.stack.lg", h("p.big-q", it.q), h("p.soft", { style: { "text-align": "center", "margin-inline": "auto" } }, it.answer.length > 1 ? "Можна натискати по одній ноті. Повторний дотик знімає ноту." : ""), msg)); put(s.tools, h("button.btn.quiet", { onclick: () => { miss = true; if (it.tip) msg.textContent = it.tip; paint(); } }, "Показати")); paint();
 }
-export function chordDrill(s, { n = 8, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Правильно ${Math.round(sum)} з ${n}.` }); } s.setDots(n, i); const L = Math.max(1, Math.min(8, lvl("harmony") + [0, 1, -1, 0][i % 4])), it = harmonyItem(L, rng(Date.now())); buildTask(s, it, (a) => { sum += a; i++; part?.keep(i, sum); nudge(S, "harmony", L, a); step(); }); }; step(); }
+export function chordDrill(s, { n = 8, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Правильно ${Math.round(sum)} з ${n}.` }); } s.setDots(n, i); const L = taught(s, "chords", Math.max(1, Math.min(8, lvl("harmony") + [0, 1, -1, 0][i % 4]))), it = harmonyItem(L, rng(Date.now())); buildTask(s, it, (a) => { sum += a; i++; part?.keep(i, sum); nudge(S, "harmony", L, a); step(); }); }; step(); }
 
 /* ---------- Читання з листа ---------- */
-export function sightTask(s, { level = Math.max(1, Math.min(8, Math.round(Math.min(skill(S, "play") ?? 1.5, skill(S, "reading") ?? 1.5)))), seed = Date.now(), h: head = "Аркуш, якого ти не бачив" } = {}, done) {
+export function sightTask(s, { level = taught(s, "sight", Math.max(1, Math.min(8, Math.round(Math.min(skill(S, "play") ?? 1.5, skill(S, "reading") ?? 1.5))))), seed = Date.now(), h: head = "Аркуш, якого ти не бачив" } = {}, done) {
   s.clear(); s.help("sight", true); const score = sightSheet(level, seed), paper = h("div.paper"), msg = h("p.msg", "Подивись пів хвилини: ключі, розмір, стрибки. Потім грай без зупинок."), out = h("div"); let bpm = score.tempo; put(s.body, h("h2", head), msg, paper, out);
   const run = (s.run = new Run(paper, s.kb, { score, hints: 0, fingers: false }));
   const start = () => { put(s.tools, h("p.soft", "Помилився? Іди далі, не повертайся.")); run.tempo(bpm, { count: (n) => { msg.textContent = n || ""; }, done: (rep) => { if (rep.missed < rep.total) s.beat(); doneNotes(rep); const acc = rep.score * Math.min(1, (bpm / score.tempo) * 1.05); nudge(S, "play", level, acc); nudge(S, "reading", Math.max(1, level), rep.pitch); save(); msg.textContent = ""; put(out, resultCard(rep)); reveal(out); put(s.tools, h("button.btn", { onclick: () => run.demo(bpm) }, icon("ear"), "Як має звучати"), h("button.btn.main", { onclick: () => done({ acc, rep, text: `Рівень ${level}: ноти ${pct(rep.pitch)}, ритм ${pct(rep.rhythm)}.` }) }, "Далі")); } }); };
@@ -128,7 +133,7 @@ export function sightDrill(s, { n = 3, part } = {}, done) { let i = part?.i || 0
 export function mentalTask(s, { piece, from = 0, to } = {}, done) {
   // без інструмента: розібрати → уявити під метроном → відтворити з пам'яті
   s.clear(); s.help("mental"); const go = timer(s); let score = piece && getScore(piece), title; if (score) { const p = S.pieces[piece] || {}; if (to === undefined) { const a = p.weak ? p.weak.from : (dayTurn() * 2) % Math.max(1, score.bars.length - 1); from = Math.min(a, Math.max(0, score.bars.length - 2)); to = Math.min(score.bars.length - 1, from + 1); } title = `${metaOf(piece).title}, такти ${from + 1}–${to + 1}`; }
-  else { const L = lvl("memory"); score = sightSheet(Math.min(4, Math.max(1, Math.round(L / 2) + 1)), Date.now(), { hands: "R" }); from = 0; to = L < 4 ? 1 : 2; title = "Новий уривок"; }
+  else { const L = lvl("memory"); score = sightSheet(taught(s, "sight", Math.min(4, Math.max(1, Math.round(L / 2) + 1))), Date.now(), { hands: "R" }); from = 0; to = L < 4 ? 1 : 2; title = "Новий уривок"; }
   const hand = score.usesR ? "R" : "L", sel = select(score, { from, to, hand }), seq = sel.steps.map((x) => Math.max(...x.notes.map((n) => n.midi))).slice(0, 12), paper = paperOf(score, { from, to, hand, fingers: true });
   const dir = seq.slice(1).map((m, i) => Math.sign(m - seq[i])), ups = dir.filter((x) => x > 0).length, downs = dir.filter((x) => x < 0).length, high = Math.max(...seq);
   const A = () => { s.kb.hidden = true; put(s.body, h("h2", title), h("p", "Подивись на ноти й почуй їх у голові, не граючи. Що вчиш подумки, краще робити малими шматками."), paper, h("div.panel.stack", h("h3", "Розбери уривок"), h("ul.tips", h("li", "Де мелодія йде кроками, а де стрибає?"), h("li", "Чи є зворот, що повторюється?"), h("li", "Яким пальцем почнеш і де рука зрушить?")))); put(s.tools, h("button.btn", { onclick: () => { muteFor(8); const c = audio().currentTime + 0.1, k = 60 / score.tempo / 480; sel.steps.forEach((st) => st.notes.forEach((n) => note(n.midi, { at: c + (st.t - sel.t0) * k, dur: n.d * k }))); } }, icon("ear"), "Послухати один раз"), h("button.btn.main", { onclick: Q1 }, "Розібрав")); };
@@ -148,7 +153,7 @@ export function openDrill(kind, opt, exit) {
   // вправу, яку вже досить пограли, зараховуємо одразу: вихід хрестиком її не скасовує
   s.credit = () => { if (!counted) { counted = true; track({ did, blocks: 1 }); } };
   const part = () => { if (whole) return {}; const p = partOf(S, kind), q = p && p.n === n ? p : null; return { part: { i: q?.i, sum: q?.sum, keep: (i, sum) => { keepPart(S, kind, { i, sum, n }); save(true); } } }; };
-  const run = () => fn(s, { ...opt, ...part() }, (r) => { dropPart(S, kind); s.credit(); s.clear(); s.kb.hidden = true; put(s.body, h("div.mid.panel.stack", { style: { "max-width": "560px" } }, h("h2", r.acc >= 0.9 ? "Дуже чисто" : r.acc >= 0.7 ? "Добре попрацював" : "Складно, і це нормально"), h("p", r.text), h("p.soft", r.acc >= 0.9 ? "Наступного разу завдання будуть трохи складніші." : r.acc >= 0.7 ? "Складність у самий раз: вчимося там, де виходить не все." : "Наступного разу почнемо з легшого."))); put(s.tools, h("button.btn", { onclick: run }, "Ще раз"), h("button.btn.main", { onclick: exit }, "Готово")); });
+  const run = () => fn(s, { ...opt, ...part() }, (r) => { const nd = lessonById[s.need]; dropPart(S, kind); s.credit(); s.clear(); s.kb.hidden = true; put(s.body, h("div.mid.panel.stack", { style: { "max-width": "560px" } }, h("h2", r.acc >= 0.9 ? "Дуже чисто" : r.acc >= 0.7 ? "Добре попрацював" : "Складно, і це нормально"), h("p", r.text), h("p.soft", r.acc >= 0.9 ? "Наступного разу завдання будуть трохи складніші." : r.acc >= 0.7 ? "Складність у самий раз: вчимося там, де виходить не все." : "Наступного разу почнемо з легшого."), nd ? h("p", `Щоб відкрити складніші завдання, пройди ${nd.theory ? "тему" : "урок"} «${nd.title}».`) : null)); put(s.tools, nd ? h("button.btn", { onclick: () => openLesson(nd.id, exit) }, nd.theory ? "Вивчити тему" : "Відкрити урок") : null, h("button.btn", { onclick: run }, "Ще раз"), h("button.btn.main", { onclick: exit }, "Готово")); });
   run();
 }
 export { parsePitch, parseScore, sourceDialog, plural };

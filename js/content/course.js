@@ -4,6 +4,7 @@
 // hints: 2 підсвічено клавіші, 1 лише після помилки, 0 без підказок.
 
 import { JAZZ_UNITS } from "./course-jazz.js";
+import { THEORY } from "./theory.js";
 const U = [];
 const unit = (id, title, level, about, lessons) => U.push({ id, title, level, about, lessons: lessons.map((l, i) => ({ ...l, id: `${id}.${i + 1}`, unit: id, level })) });
 const say = (h, p, x = {}) => ({ t: "say", h, p, ...x });
@@ -300,7 +301,7 @@ export const UNITS = PATH.filter((u) => !u.jazz);
 export { JAZZ_UNITS };
 export const LESSONS = UNITS.flatMap((u) => u.lessons);
 export const JAZZ = JAZZ_UNITS.flatMap((u) => u.lessons);
-export const lessonById = Object.fromEntries([...LESSONS, ...JAZZ].map((l) => [l.id, l]));
+export const lessonById = Object.fromEntries([...LESSONS, ...JAZZ, ...THEORY].map((l) => [l.id, l]));
 /** Звідки почати після діагностики. */
 export const startUnit = (level) => UNITS.find((u) => u.level >= Math.floor(level + 0.3)) || UNITS[UNITS.length - 1];
 export const startJazz = (level) => [...JAZZ_UNITS].reverse().find((u) => u.level <= Math.max(1, level + 0.3)) || JAZZ_UNITS[0];

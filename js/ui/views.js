@@ -6,6 +6,9 @@ import { daySum, dayCounts, streakInfo, SKILLS, SKILL_UA, skill } from "../core/
 import { dayKey, DAY, isDue } from "../core/srs.js";
 import { summary } from "../core/assess.js";
 import { LESSONS, JAZZ, STAGES, lessonById } from "../content/course.js";
+import { THEORY } from "../content/theory.js";
+import { known, nextTheory } from "../core/teach.js";
+import { doneCount } from "../core/state.js";
 import { lessonAt, partOf } from "../core/part.js";
 import { icsFor, googleUrl } from "../core/remind.js";
 import { GRADES, part } from "../core/grades.js";
@@ -69,10 +72,20 @@ export function course(el, focus) {
     h("ul.list", u.lessons.map((l) => { const st = S.lessons[l.id]; return h("li", h("a.item", { href: `#/lesson/${l.id}` }, h(`span.mark${st?.done ? ".ok" : ""}`, st?.done ? icon("check") : null), h("div", h("b", l.title), h("span.soft", l.id === nx?.id ? "Наступний урок" : st?.done ? `Пройдено, точність ${pct(st.acc)}` : st?.at ? `Зупинка на кроці ${st.at + 1} з ${l.steps.length}` : `${l.steps.length} ${plural(l.steps.length, "крок", "кроки", "кроків")}`)))); })));
   put(el, h("div.stack", h("div.row.between", h("h1", "Курс"), h("span.soft", `Пройдено уроків: ${cnt(all)}`)),
       h("p.soft", jz ? "Один шлях згори донизу. Основи й джаз уже чергуються: кожен джазовий розділ спирається лише на те, що пройдено до нього, тож перемикатися не треба. Усе відкрите, можна й забігти вперед." : "Шлях згори донизу, лише основи. Усе відкрите, можна починати з потрібного місця."),
+      h("div.row", h("a.btn", { href: "#/theory" }, `Теорія: ${thCount()} з ${THEORY.length} тем`)),
       jz ? null : h("button.btn", { onclick: () => { setPref("goal", "jazz"); course(el); } }, "Додати в шлях джаз"),
       nx ? h("div.row", h("a.btn.main", { href: `#/lesson/${nx.id}` }, icon("play"), `Далі: ${nx.title}`), nx.unit !== STAGES[0].units[0].id ? h("button.btn", { onclick: () => document.getElementById(nx.unit)?.scrollIntoView() }, "Показати на шляху") : null) : null),
     h("div.path", STAGES.map(({ grade: g }) => { const us = stageUnits(g), ls = us.flatMap((u) => u.lessons); return h("section.stage-g", h("div.stage-h", h("div", h("h2", GRADES[g].name), h("p.soft", GRADES[g].about)), h("a", { href: `#/progress/g${g}` }, `Уроки ${cnt(ls)}. ${g === now ? "Що ще треба" : "Вимоги"}`)), us.map(unit)); })));
   if (focus) document.getElementById(focus)?.scrollIntoView();
+}
+
+/* ---------- Теорія ---------- */
+const thState = (t) => (S.lessons[t.id]?.done ? "done" : known(S, t.id) ? "known" : ""), thCount = () => THEORY.filter((t) => thState(t)).length;
+export function theoryPage(el) {
+  const nx = nextTheory(S) || THEORY.find((t) => !thState(t));
+  put(el, h("div.stack", h("h1", "Теорія"), h("p.soft", "Від першої ноти до квінтового кола. Кожна тема коротка: пояснення, звук, клавіші й кілька запитань. У заняття дня вони потрапляють по одній, а вправи питають лише про те, що вже пройдено."), nx ? h("div.row", h("a.btn.main", { href: `#/lesson/${nx.id}` }, icon("play"), `Далі: ${nx.title}`)) : null),
+    [...new Set(THEORY.map((t) => t.group))].map((g) => h("section.stack", h("h2", g), h("ul.list", THEORY.filter((t) => t.group === g).map((t) => { const st = S.lessons[t.id], k = thState(t); return h("li", h("a.item", { href: `#/lesson/${t.id}` }, h(`span.mark${k ? ".ok" : ""}`, k ? icon("check") : null), h("div", h("b", t.title), h("span.soft", k === "done" ? `Пройдено, правильно ${pct(st.acc)}` : k ? "Знайоме за діагностикою" : st?.at ? `Зупинка на кроці ${st.at + 1} з ${t.steps.length}` : t.about)))); })))),
+    h("p.soft", "Забулося слово? Ось ", h("a", { href: "#/words" }, "словничок"), "."));
 }
 
 /* ---------- Твори ---------- */
@@ -108,7 +121,7 @@ function tile([k, t, p, sk]) { return h("button.tile", { onclick: () => openDril
 /* ---------- Прогрес ---------- */
 export function progress(el, focus) {
   const v = skillVals(), sum = measured() ? summary(v) : null, tests = Object.values(S.tests).filter((t) => t.v).sort((a, b) => a.u - b.u); let tot = 0, nt = 0; for (const k of Object.keys(S.days)) { const d = daySum(S, k); tot += d.sec; nt += d.notes; }
-  const cards = Object.entries(S.cards), slow = cards.filter(([, c]) => c.n >= 3).sort((a, b) => (b[1].ms || 0) + b[1].l * 800 - (a[1].ms || 0) - a[1].l * 800).slice(0, 5), done = Object.values(S.lessons).filter((l) => l.done).length;
+  const cards = Object.entries(S.cards), slow = cards.filter(([, c]) => c.n >= 3).sort((a, b) => (b[1].ms || 0) + b[1].l * 800 - (a[1].ms || 0) - a[1].l * 800).slice(0, 5), done = doneCount(S);
   const last = Math.max(0, ...SKILLS.map((k) => S.skills[k]?.m || 0)), old = last && Date.now() - last > 14 * DAY;
   put(el, h("div.row.between", h("h1", "Прогрес"), h("a.btn", { href: "#/test", class: old || !last ? "main" : "" }, last ? "Повторити діагностику" : "Пройти діагностику")),
     h("section.panel.stack.lg", sum ? h("div", h("h2", sum.level.name), h("p.soft", sum.level.about)) : h("p", "Профіль заповниться після діагностики або перших тренувань."), profile(v, sum?.weak), h("p.soft.small", "Шкала від 0 до 8. Після діагностики рівні поволі рухаються за твоїми результатами у вправах.")),

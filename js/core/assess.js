@@ -55,9 +55,9 @@ export function earItem(lvl, r) {
 export function harmonyItem(lvl, r) {
   const l = Math.max(1, Math.min(8, Math.round(lvl))), nm = (m, f = 0) => noteName(spell(m, f), "ua");
   const cap = (s) => s[0].toUpperCase() + s.slice(1);
-  const build = (root, type, inv = 0) => ({ skill: "harmony", b: l, q: `Натисни акорд ${cap(nm(root))} ${CHORDS[type].ua}${inv ? `, ${inv === 1 ? "перше" : "друге"} обернення` : ""}`, answer: chord(root, type, inv), anyOct: true, bass: inv > 0, guess: 0.02 });
+  const build = (root, type, inv = 0) => ({ skill: "harmony", b: l, q: `Натисни акорд ${cap(nm(root))} ${CHORDS[type].ua}${inv ? `, ${inv === 1 ? "перше" : "друге"} обернення` : ""}`, answer: chord(root, type, inv), anyOct: true, bass: inv > 0, tip: { maj: "Мажор: чотири півтони, потім три.", min: "Мінор: три півтони, потім чотири.", dom7: "Мажорний тризвук і ще три півтони зверху." }[type], guess: 0.02 });
   if (l === 1) { const m = r.pick(white("C4", "B4")); return { skill: "harmony", b: l, q: `Знайди на клавіатурі ноту «${nm(m)}»`, answer: [m], anyOct: true, guess: 0.1 }; }
-  if (l === 2) { const m = r.pick([60, 62, 65, 67, 69]), n = r.pick([[4, "велику терцію"], [7, "чисту квінту"], [2, "велику секунду"]]); return { skill: "harmony", b: l, q: `Від ноти «${nm(m)}» натисни ${n[1]} вгору (обидві ноти)`, answer: [m, m + n[0]], anyOct: true, guess: 0.05 }; }
+  if (l === 2) { const m = r.pick([60, 62, 65, 67, 69]), n = r.pick([[4, "велику терцію", "Велика терція: чотири півтони, через одну білу."], [7, "чисту квінту", "Чиста квінта: сім півтонів, п'ять назв нот."], [2, "велику секунду", "Велика секунда: два півтони, сусідня назва."]]); return { skill: "harmony", b: l, q: `Від ноти «${nm(m)}» натисни ${n[1]} вгору (обидві ноти)`, answer: [m, m + n[0]], anyOct: true, tip: n[2], guess: 0.05 }; }
   if (l === 3) return build(r.pick([60, 65, 67]), "maj");
   if (l === 4) return build(r.pick([62, 64, 69, 60]), "min");
   if (l === 5) { const ks = r.shuffle(["C", "G", "F", "D", "Bb", "A"]).slice(0, 4), k = parseKey(ks[0]), o = r.shuffle(ks); const n = Math.abs(k.fifths); return { skill: "harmony", b: l, q: `Мажорна тональність, у якій ${n === 0 ? "немає знаків при ключі" : `${n} ${k.fifths > 0 ? (n === 1 ? "дієз" : "дієзи") : n === 1 ? "бемоль" : "бемолі"} при ключі`}. Це…`, opts: o.map((x) => keyName(x)), right: o.indexOf(ks[0]), guess: 0.25 }; }

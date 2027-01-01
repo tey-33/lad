@@ -1,6 +1,6 @@
 // Програвач уроку: веде по кроках і повертає до невдалих перевірок.
 import { h, put, icon, pct } from "./dom.js";
-import { stage, resultCard, doneNotes, reveal } from "./stage.js";
+import { stage, tempoCtl, resultCard, doneNotes, reveal } from "./stage.js";
 import { Run, paperOf } from "./run.js";
 import { keyboard, fitRange } from "./keyboard.js";
 import { lessonById } from "../content/course.js";
@@ -45,7 +45,7 @@ export function openLesson(id, exit) {
     put(s.tools, sc || x.keys ? h("button.btn", { onclick: hear }, icon("ear"), "Послухати") : null, h("button.btn.main", { onclick: () => next() }, "Зрозуміло"));
   };
   const playStep = (x) => {
-    s.clear(); const score = scoreOf(x.def), paper = h("div.paper"), msg = h("p.msg", x.mode === "wait" ? "Грай у своєму темпі." : `Метроном, темп ${x.bpm}. Спершу вступ на один такт.`), out = h("div"), pid = typeof x.def === "string" ? x.def : null; let tries = 0, bpm = x.bpm || 60, hints = x.hints;
+    s.clear(); s.help(x.mode === "wait" ? "wait" : "tempo", true); const score = scoreOf(x.def), paper = h("div.paper"), msg = h("p.msg", x.mode === "wait" ? "Грай у своєму темпі." : `Спершу послухай удари, потім грай разом із ними. Зашвидко? Зменш темп.`), out = h("div"), pid = typeof x.def === "string" ? x.def : null; let tries = 0, bpm = x.bpm || 60, hints = x.hints;
     put(s.body, h("h2", x.h), msg, paper, out); const run = (s.run = new Run(paper, s.kb, { score, hand: x.hand || "both", from: x.from || 0, to: x.to ?? score.bars.length - 1, hints, fingers: x.mode === "wait" || hints > 0 }));
     const cb = { count: (n) => { msg.className = "msg"; msg.textContent = n || ""; }, wrong: (r) => { s.beat(); msg.className = "msg bad"; msg.textContent = r.kind === "octave" ? "Та сама нота, інша октава." : "Інша клавіша."; }, step: () => { s.beat(); msg.textContent = ""; }, done: (rep) => {
       s.beat(); doneNotes(rep); tries++; const good = rep.score >= (x.mode === "wait" ? 0.75 : 0.8); msg.className = "msg"; msg.textContent = "";
@@ -53,10 +53,10 @@ export function openLesson(id, exit) {
       if (pid) { const p = { on: true, last: Date.now() }, k = score.usesL && (x.hand || "both") !== "both" ? x.hand : "both"; p[k] = Math.max(piece(pid)[k] || 0, rep.score); if (x.mode === "tempo" && good && k === "both" && x.to === undefined) p.tempo = Math.max(piece(pid).tempo || 0, bpm / score.tempo); if (x.addPiece && !piece(pid).card) p.card = review(null, 2); patchPiece(pid, p); }
       const w = !good && x.mode === "tempo" ? weakSpot(rep, score.bars.length) : null;
       put(out, resultCard(rep)); reveal(out);
-      put(s.tools, h("button.btn", { class: good ? "" : "main", onclick: () => { if (!good && x.mode === "tempo") bpm = Math.max(40, Math.round(bpm * 0.88)); go(); } }, good ? "Ще раз" : x.mode === "tempo" ? "Ще раз, повільніше" : "Ще раз"), w ? h("button.btn", { onclick: () => runCoach(s, { score, hand: x.hand || "both", from: w.from, to: w.to, target: bpm, done: () => playStep(x), back: () => playStep(x) }) }, "Відпрацювати складне місце") : null, h("button.btn", { class: good ? "main" : "", onclick: () => next(rep.score) }, good ? "Далі" : "Далі, повернусь пізніше"));
+      put(s.tools, h("button.btn", { class: good ? "" : "main", onclick: () => { if (!good && x.mode === "tempo") { bpm = Math.max(40, Math.round(bpm * 0.85)); hints = 2; run.set({ hints }); } go(); } }, good ? "Ще раз" : x.mode === "tempo" ? "Ще раз, повільніше й з підказками" : "Ще раз"), w ? h("button.btn", { onclick: () => runCoach(s, { score, hand: x.hand || "both", from: w.from, to: w.to, target: bpm, done: () => playStep(x), back: () => playStep(x) }) }, "Відпрацювати складне місце") : null, h("button.btn", { class: good ? "main" : "", onclick: () => next(rep.score) }, good ? "Далі" : "Далі, повернусь пізніше"));
     } };
     const go = () => { put(out); if (x.mode === "wait") { run.wait(cb); msg.className = "msg"; msg.textContent = "Застосунок чекає на тебе."; } else run.tempo(bpm, cb); put(s.tools, h("button.btn", { onclick: () => { run.stop(); idle(); } }, icon("stop"), "Стоп")); };
-    const idle = () => put(s.tools, h("button.btn.main", { onclick: go }, icon("play"), "Грати"), h("button.btn", { onclick: () => run.demo(bpm === 60 && x.mode === "wait" ? Math.round(score.tempo * 0.85) : bpm) }, icon("ear"), "Приклад"), tries ? null : h("button.btn.quiet", { onclick: () => next(0.5) }, "Пропустити"));
+    const idle = () => put(s.tools, h("button.btn.main", { onclick: go }, icon("play"), "Грати"), h("button.btn", { onclick: () => run.demo(bpm === 60 && x.mode === "wait" ? Math.round(score.tempo * 0.85) : bpm) }, icon("ear"), "Приклад"), x.mode === "tempo" ? tempoCtl(() => bpm, (v) => { bpm = v; }, Math.max(120, x.bpm)) : null, tries ? null : h("button.btn.quiet", { onclick: () => next(0.5) }, "Пропустити"));
     idle();
   };
   const end = () => {

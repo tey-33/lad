@@ -1,5 +1,5 @@
 // Джазові екрани: джем із супроводом, запис і розбір соло, перекличка, знаки акордів, джазовий слух, гами.
-import { h, put, icon, seg, dialog, pct } from "./dom.js";
+import { h, put, icon, seg, dialog, pct, toast } from "./dom.js";
 import { tempoCtl, resultCard, doneNotes, reveal } from "./stage.js";
 import { Run } from "./run.js";
 import { board, every, timer, choice, buildTask, lvl } from "./drills.js";
@@ -7,7 +7,7 @@ import { tunesOf, readTune, guessKey, tuneForm } from "../core/tunes.js";
 import { formBy, allForms, setOwn, formOf, lick, lickCount, judgeTrade, TECH, techScore } from "../core/jam.js";
 import { KEYS12, STYLES, swung, swingFrac, bandEvents, analyzeSolo, analyzeComp, scaleOf, voicing, guides, symbolItem, jazzEarItem } from "../core/jazz.js";
 import { rng, noteName, mod, parseKey } from "../core/theory.js";
-import { nudge } from "../core/state.js";
+import { nudge, skill } from "../core/state.js";
 import { GRADES, techGoal } from "../core/grades.js";
 import { S, save, saveLocal, track, local } from "../core/store.js";
 import { expect, input, muteFor, unmute, listen } from "../audio/input.js";
@@ -20,7 +20,7 @@ export const techTitle = (kind, key) => `${TECH[kind].t}${TECH[kind].keys.length
 export const HANDS = { R: "Права рука", L: "Ліва рука", both: "Обидві руки" };
 /** Через динамік мікрофон чує супровід, тому тоді гру не розбираємо. */
 const micBlind = () => input.source === "mic" && !local.phones;
-const phonesBtn = (redraw) => input.source !== "mic" ? null : h("button.btn", { "aria-pressed": String(!!local.phones), onclick: () => { local.phones = !local.phones; saveLocal(); redraw(); } }, local.phones ? "Граю в навушниках" : "Увімкнути: я в навушниках");
+const phonesBtn = (redraw) => input.source !== "mic" ? null : h("button.btn", { "aria-pressed": String(!!local.phones), onclick: () => { local.phones = !local.phones; saveLocal(); toast(local.phones ? "Тепер у навушниках гратимуть бас, ударні й акорди. Це супровід, повторювати його не треба." : "Супровід вимкнено.", 6000); redraw(); } }, local.phones ? "Прибрати супровід" : "Є навушники? Додати супровід");
 const clock = () => heard() - (input.source === "mic" ? (local.micLag || 0) / 1000 : 0);
 
 /* ---------- Власні акорди ---------- */
@@ -57,7 +57,7 @@ const GOALS = ["Більше пауз", "Повторити вдалу фраз�
 export function jamTask(s, cfg = {}, done) {
   s.clear(); load(); const st = { form: "cblues", key: formBy(cfg.form || "cblues")?.home || "C", mode: "solo", guide: null, notes: null, parts: {}, ...cfg }; if (!formBy(st.form)) st.form = "cblues"; const f0 = formBy(st.form); st.bpm ??= f0.bpm; st.style ??= f0.style; st.cho ??= f0.cho; if (st.mode === "comp") st.guide ??= "voicing"; else st.guide ??= f0.blues ? "scale" : "chord";
   let F, on = null, rec = [], held = new Map(), take = null, seg0 = -1, tick, stopped = true; const go = timer(s), head = h("div"), chart = h("div.chart", { role: "img" }), msg = h("p.msg"), out = h("div"), lo = st.mode === "comp" ? 45 : 57, kb = board(s, lo, lo + (st.mode === "comp" ? 24 : 24), true);
-  put(s.body, head, chart, msg, out);
+  put(s.body, head, chart, msg, out); const comp = st.mode === "comp"; s.legend.text(comp ? { hR: "Сині: натисни разом" } : { tip: "Рожеві: звучать добре, грай будь-яку", hR: "Сині: звучать найкраще, грай будь-яку" }); s.help(comp ? "comp" : "jam", true);
   const cells = []; const setup = () => { F = formOf(st.form, st.key, st.cho); cells.length = 0; chart.setAttribute("aria-label", `Акорди: ${F.src}`); chart.classList.toggle("wide", F.bars > 8); put(chart, Array.from({ length: F.bars }, (_, i) => { const c = h("div.cell", F.base.filter((x) => x.bar === i).map((x) => h("span", x.ch.nice))); cells.push(c); return c; })); put(head, h("div.row.between", h("div", h("h2", st.h || `${F.t}, ${keyText(F).toLowerCase()}`), h("p.soft", st.p || F.about)), local.jamGoal && st.mode === "solo" ? h("span.tag", `Мета: ${local.jamGoal.toLowerCase()}`) : null)); marks(F.segs[0]); };
   const marks = (sg) => {
     kb.clear(); if (!sg) return; const all = (pcs, cls) => { for (let m = kb.lo; m <= kb.hi; m++) if (pcs.includes(mod(m, 12))) kb.mark(m, cls); };
@@ -115,8 +115,9 @@ export function takesDialog() {
 /* ---------- Перекличка ---------- */
 /** Застосунок грає фразу, ти повторюєш її одразу, не зупиняючи ритму. Вдалося: нова, ні: та сама ще раз. */
 export function tradeTask(s, { level = 1, key = "C", bpm = 92, n = 6, h: head, form = "one", part } = {}, done) {
-  s.clear(); load(); const F = formOf(form, key, 1), kb = board(s, 57 + Math.min(0, F.tonic > 6 ? F.tonic - 12 : F.tonic), 79, false), go = timer(s), msg = h("p.msg", "Слухай такт, повторюй такт. Ритм не зупиняється."), dots = h("div.streak", { style: { "justify-content": "center" }, "aria-hidden": "true" }), r = rng(Date.now()), used = [];
-  let i = part?.i || 0, sum = part?.sum || 0, best = 0, tries = 0, idx, W, got = [], open = null, live = false; put(s.body, h("div.mid.stack.lg", h("p.big-q", head || "Перекличка на слух"), dots, msg));
+  s.clear(); load(); const F = formOf(form, key, 1), kb = board(s, 57 + Math.min(0, F.tonic > 6 ? F.tonic - 12 : F.tonic), 79, false), go = timer(s), msg = h("p.msg"), dots = h("div.streak", { style: { "justify-content": "center" }, "aria-hidden": "true" }), r = rng(Date.now()), used = [];
+  let easy = local.trade ? local.trade === "easy" : (skill(S, "jazz") ?? 0) < 3, slow = Math.min(60, bpm); s.help("trade", true); if (easy && !part?.i) n = Math.min(n, 4);
+  let i = Math.min(part?.i || 0, n - 1), sum = part?.sum || 0, best = 0, tries = 0, idx, W, got = [], open = null, live = false; put(s.body, h("div.mid.stack.lg", h("p.big-q", head || "Перекличка на слух"), dots, msg));
   const pick = () => { let k; do k = r.int(0, lickCount(level) - 1); while (used.slice(-Math.min(4, lickCount(level) - 1)).includes(k)); used.push(k); return k; };
   const draw = () => put(dots, Array.from({ length: n }, (_, k) => h(`i${k < i ? ".f" : ""}`))), hint = () => { kb.clear(); const pcs = level <= 2 || tries ? new Set(W.notes.map((x) => x.midi)) : new Set([W.notes[0].midi]); pcs.forEach((m) => kb.mark(m, "tip")); };
   const halt = () => { live = false; open = null; hush(); unmute(); }; s.once.push(halt);
@@ -134,7 +135,24 @@ export function tradeTask(s, { level = 1, key = "C", bpm = 92, n = 6, h: head, f
       if (ok || tries >= 3) { sum += best * (tries > 1 ? 0.85 : 1); i++; part?.keep(i, sum); best = 0; tries = 0; idx = pick(); draw(); if (i >= n) { halt(); const acc = sum / n; nudge(S, "jazz", Math.min(8, level * 1.4), acc); nudge(S, "ear", Math.min(8, level + 1), acc); save(); kb.clear(); return go(() => done({ acc, text: `Перегук на ${n} фраз, точність ${pct(acc)}.` }), 700); } }
       call(z, spb, blind); }; go(judge, (z - now - 0.16) * 1000);
   };
-  const idle = () => put(s.tools, h("button.btn.main", { onclick: start }, icon("play"), i ? "Продовжити" : "Почати"), tempoCtl(() => bpm, (v) => { bpm = v; }, 180), phonesBtn(idle), h("button.btn.quiet", { onclick: () => { halt(); done({ acc: i ? sum / i : 0.5, text: "Перекличку зупинено раніше." }); } }, "Пропустити"));
+  /* Крок за кроком: послухати, знайти клавіші без поспіху, тоді раз зіграти під удари. Ніщо не рухається далі саме. */
+  let want = null; every(s, (e) => want?.(e.midi)); const say = (t, c = "") => { msg.className = `msg ${c}`; msg.textContent = t; };
+  const skipB = () => h("button.btn.quiet", { onclick: () => { quit(); i++; part?.keep(i, sum); i >= n ? over() : lesson(); } }, "Інша фраза"), quit = () => { want = null; halt(); go.stop(); s.jam = null; idx = pick(); draw(); };
+  const over = () => { halt(); const acc = sum / n; nudge(S, "jazz", 1, acc); nudge(S, "ear", 1, acc); save(); kb.clear(); done({ acc, text: `Фраз розібрано: ${n}.` }); };
+  const show = (then) => { want = null; go.stop(); kb.clear(); const spb = 60 / Math.min(slow, 60), t0 = audio().currentTime + 0.25; hush(); muteFor((W.beats + 0.5) * spb); say("Слухай і дивись на рожеві клавіші"); kb.ensure(W.notes.map((x) => x.midi));
+    for (const x of W.notes) { note(x.midi, { at: t0 + x.b * spb, dur: x.d * spb * 0.9, vel: 0.85 }); go(() => { kb.clear(); kb.mark(x.midi, "tip"); }, (0.25 + x.b * spb) * 1000); go(() => kb.mark(x.midi, null), (0.25 + (x.b + x.d * 0.85) * spb) * 1000); } const z = W.notes.at(-1); go(then, (0.5 + (z.b + z.d) * spb) * 1000); };
+  const learn = () => { let j = 0; unmute(); const next = () => { kb.clear(); if (j >= W.notes.length) { want = null; expect([]); s.beat(); say("Усі ноти знайдено. Тепер зіграй їх під удари.", "ok"); return tools(h("button.btn.main", { onclick: inTime }, icon("play"), "Спробувати під удари"), h("button.btn", { onclick: () => show(learn) }, icon("ear"), "Ще раз повільно")); } kb.mark(W.notes[j].midi, "tip"); expect([W.notes[j].midi]); say(`Натисни рожеву клавішу. Нота ${j + 1} з ${W.notes.length}, поспішати не треба.`); };
+    want = (m) => { s.beat(); if (m === W.notes[j].midi) { j++; kb.flash(m, "good", 200); next(); } else kb.flash(m, "wrong", 300); }; next(); };
+  const inTime = () => { want = null; halt(); const spb = 60 / slow, tA = audio().currentTime + 0.4, t0 = tA + 4 * spb; got = []; kb.clear(); tools(h("button.btn", { onclick: () => { halt(); go.stop(); s.jam = null; kb.clear(); learn(); } }, icon("stop"), "Зупинити"));
+    for (let k = 0; k < 4 + W.beats; k++) click(tA + k * spb, k % 4 === 0); for (let k = 0; k < 4; k++) go(() => say(`Ще не грай: ${k + 1}`), (0.4 + k * spb) * 1000); expect(W.notes.map((x) => x.midi));
+    go(() => { open = { t0, spb }; say("Грай"); }, (0.4 + 3.6 * spb) * 1000); for (const x of W.notes) go(() => { kb.clear(); kb.mark(x.midi, "tip"); }, Math.max(0, 0.4 + (4 + x.b) * spb - 0.2) * 1000), go(() => kb.clear(), (0.4 + (4 + x.b + x.d * 0.6) * spb - 0.2) * 1000); // гасне між нотами, щоб повтор тієї самої клавіші було видно
+    let fin = false; const judge = () => { if (fin) return; fin = true; open = null; s.jam = null; go.stop(); hush(); kb.clear(); s.beat(); tries++; const q = judgeTrade(W.notes, got), ok = q.score > 0.7; best = Math.max(best, q.score, 0.6); track({ notes: W.notes.length, ok: Math.round(q.pitch * W.notes.length) }); if (!ok) slow = Math.max(36, Math.round(slow * 0.82));
+      say(ok ? "Вийшло!" : !got.length ? "Не чую гри. Натисни клавіші після чотирьох ударів." : q.pitch > 0.8 ? "Ноти правильні. Далі буде повільніше, щоб устигати." : "Ще не все. Далі буде повільніше.", ok ? "ok" : "");
+      const fwd = () => { sum += best; i++; part?.keep(i, sum); best = 0; tries = 0; quit(); i >= n ? over() : lesson(); }; tools(h("button.btn", { class: ok ? "main" : "", onclick: fwd }, i + 1 >= n ? "Закінчити" : "Наступна фраза"), h("button.btn", { class: ok ? "" : "main", onclick: inTime }, icon("play"), ok ? "Ще раз" : "Ще раз, повільніше"), h("button.btn", { onclick: () => show(learn) }, icon("ear"), "Показати ноти")); };
+    s.jam = { trade: W, got, end: judge }; go(judge, (0.4 + (4 + W.beats) * spb + 0.3) * 1000); };
+  const tools = (...b) => put(s.tools, b, skipB()), lesson = () => { idx ??= pick(); W = lick(level, idx, { key, bpm: slow }); tools(h("button.btn", { onclick: () => show(learn) }, icon("ear"), "Ще раз")); show(learn); };
+  const modes = () => seg([[true, "Крок за кроком"], [false, "Без зупинок"]], easy, (v) => { easy = v; local.trade = v ? "easy" : "fast"; saveLocal(); idle(); }, "Режим");
+  const idle = () => { say(easy ? "Послухаєш кілька нот, знайдеш їх без поспіху, тоді зіграєш під удари." : "Слухай такт і одразу повторюй. Ритм не зупиняється."); put(s.tools, h("button.btn.main", { onclick: easy ? () => { load(); lesson(); } : start }, icon("play"), i ? "Продовжити" : "Почати"), modes(), easy ? null : tempoCtl(() => bpm, (v) => { bpm = v; }, 180), easy ? null : phonesBtn(idle), h("button.btn.quiet", { onclick: () => { halt(); done({ acc: i ? sum / i : 0.5, text: "Перекличку зупинено раніше." }); } }, "Пропустити")); };
   draw(); idle();
 }
 const tradeLvl = () => Math.max(1, Math.min(5, Math.round(lvl("jazz") * 0.7)));
@@ -149,7 +167,7 @@ export function jazzEarDrill(s, { n = 8, level, part } = {}, done) { let i = par
 /* ---------- Гами й вправи з драбинкою темпу ---------- */
 const HAND = [["L", "Ліва"], ["both", "Обидві"], ["R", "Права"]], bestOf = (id) => S.prefs[`tech.${id}`]?.v || 0;
 export function techDrill(s, cfg = {}, done) {
-  s.clear(); const day = Math.floor(Date.now() / 864e5), jz = S.prefs.goal?.v !== "classic", kinds = Object.keys(TECH).filter((k) => jz || !TECH[k].jazz), easy = lvl("play") < 3, kind = cfg.kind || (easy ? ["scale", "blues", "hanon"][day % 3] : kinds[day % kinds.length]);
+  s.clear(); s.help("tech", true); const day = Math.floor(Date.now() / 864e5), jz = S.prefs.goal?.v !== "classic", kinds = Object.keys(TECH).filter((k) => jz || !TECH[k].jazz), easy = lvl("play") < 3, kind = cfg.kind || (easy ? ["scale", "blues", "hanon"][day % 3] : kinds[day % kinds.length]);
   const st = { kind: kinds.includes(kind) ? kind : "scale", key: cfg.key, hand: cfg.hand || (easy ? "R" : "both") }, info = h("p.msg"), stat = h("div.row.between.panel"), paper = h("div.paper"), box = h("div.row"), out = h("div"); st.key ||= TECH[st.kind].keys[easy ? 0 : Math.floor(day / kinds.length) % TECH[st.kind].keys.length];
   let run, bpm = 60, streak = 0, sum = 0, cnt = 0, paused = true, auto; put(s.body, box, stat, info, paper, out); s.once.push(() => clearTimeout(auto));
   const id = () => `${st.kind}.${st.key}.${st.hand}`;

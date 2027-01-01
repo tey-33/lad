@@ -1,6 +1,6 @@
 // Тренажери. Кожен малює себе в екран вправи s і викликає done({acc, text}) наприкінці.
 import { h, put, icon, pct, seg, plural } from "./dom.js";
-import { stage, resultCard, doneNotes, sourceDialog, reveal } from "./stage.js";
+import { stage, tempoCtl, resultCard, doneNotes, sourceDialog, reveal } from "./stage.js";
 import { Run, paperOf } from "./run.js";
 import { keyboard, fitRange } from "./keyboard.js";
 import { parsePitch, spell, noteName, rng, mod, isBlack, midi as M } from "../core/theory.js";
@@ -30,13 +30,13 @@ export function staff(notes, clef, fifths = 0) {
 }
 export function board(s, lo, hi, tall) { const kb = keyboard({ ...fitRange(lo, hi, matchMedia("(max-width: 760px)").matches ? 14 : 24) }); put(s.kb, kb.el); kb.el.style.height = "100%"; if (tall) s.kb.classList.add("tall"); s.once.push(() => kb.destroy()); const off = listen((e) => { kb.down(e.midi, e.type === "on"); if (e.type === "on") s.beat(); if (e.src === "mic") setTimeout(() => kb.down(e.midi, false), 250); }); s.once.push(off); return kb; }
 export const every = (s, fn) => { const off = listen((e) => e.type === "on" && fn(e)); s.once.push(off); return off; };
-export const timer = (s) => { const ids = new Set(); s.once.push(() => ids.forEach(clearTimeout)); return (f, ms) => { const id = setTimeout(() => { ids.delete(id); f(); }, ms); ids.add(id); return id; }; };
+export const timer = (s) => { const ids = new Set(), stop = () => { ids.forEach(clearTimeout); ids.clear(); }; s.once.push(stop); const go = (f, ms) => { const id = setTimeout(() => { ids.delete(id); f(); }, ms); ids.add(id); return id; }; go.stop = stop; return go; };
 
 /* ---------- Картки з нотами ---------- */
 const SETS = { 1: [["R", "C4", "G4"]], 2: [["R", "C4", "G5"], ["L", "F3", "C4"]], 3: [["R", "C4", "G5"], ["L", "G2", "C4"]], 4: [["R", "A3", "A5"], ["L", "E2", "C4"]], 5: [["R", "A3", "C6", 1], ["L", "C2", "E4", 1]] };
 export function noteIds(level) { return (SETS[Math.min(5, level)] || SETS[5]).flatMap(([c, a, b, ch]) => { const o = []; for (let m = M(a); m <= M(b); m++) if (ch || !isBlack(m)) o.push(c + m); return o; }); }
 export function notesDrill(s, { ids = noteIds(lvl("reading")), n = 20, title = "Натисни цю ноту", part } = {}, done) {
-  s.clear(); const ms = ids.map((x) => +x.slice(1)), kb = board(s, Math.min(...ms), Math.max(...ms)), q = h("p.big-q", title), box = h("div.mid.stack"), msg = h("p.msg"), go = timer(s);
+  s.clear(); s.help("notes"); const ms = ids.map((x) => +x.slice(1)), kb = board(s, Math.min(...ms), Math.max(...ms)), q = h("p.big-q", title), box = h("div.mid.stack"), msg = h("p.msg"), go = timer(s);
   put(s.body, box); s.tools.hidden = true; let i = part?.i || 0, last = null, t0 = 0, ok = part?.sum || 0, miss = false, lock = true, times = []; const recent = [];
   const next = () => {
     if (i >= n) { const acc = ok / n; nudge(S, "reading", lvl("reading"), acc); save(); times.sort((a, b) => a - b); const med = times[times.length >> 1] || 0; return done({ acc, text: `${ok} з ${n} з першого разу. Звичайна швидкість: ${(med / 1000).toFixed(1).replace(".", ",")} с на ноту.` }); }
@@ -53,7 +53,7 @@ export function notesDrill(s, { ids = noteIds(lvl("reading")), n = 20, title = "
 
 /* ---------- Ритм ---------- */
 export function rhythmTask(s, { score, h: head = "Простукай ритм", tries = 3 }, done) {
-  s.clear(); const two = score.usesL, paper = paperOf(score, { fingers: false }), msg = h("p.msg", two ? "Лівою рукою нижній рядок, правою верхній." : "Торкайся клавіші внизу, пробілу або будь-якої ноти."), out = h("div"), go = timer(s); let on = false, taps = [], t0 = 0, best = 0, k = 0, pad0 = -9;
+  s.clear(); s.help("rhythm", true); let bpm = score.tempo; const two = score.usesL, paper = paperOf(score, { fingers: false }), msg = h("p.msg", two ? "Лівою рукою нижній рядок, правою верхній." : "Торкайся кнопки внизу щоразу, коли світиться нота. Можна пробілом або будь-якою клавішею."), out = h("div"), go = timer(s); let on = false, taps = [], t0 = 0, best = 0, k = 0, pad0 = -9;
   put(s.body, h("p.big-q", head), paper, msg, out);
   const tap = (hand, t = heard()) => { s.beat(); pad0 = t; const a = audio(); note(hand === "L" ? 48 : 72, { dur: 0.09, vel: 0.35, at: a.currentTime }); if (on) taps.push({ midi: hand === "L" ? 50 : 71, t: t - t0 }); };
   const pad = (hand, label) => { const b = h("button.pad", { type: "button" }, label); b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.classList.add("down"); tap(hand); }); for (const x of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(x, () => b.classList.remove("down")); return b; };
@@ -61,18 +61,20 @@ export function rhythmTask(s, { score, h: head = "Простукай ритм", 
   const key = (e) => { if (e.repeat) return; if (e.code === "Space") { e.preventDefault(); tap("R"); } else if (two ? e.code === "KeyF" || e.code === "KeyJ" : /^Key/.test(e.code)) tap(e.code === "KeyF" && two ? "L" : "R"); }; addEventListener("keydown", key); pc.on = false; s.once.push(() => { removeEventListener("keydown", key); pc.on = true; });
   every(s, (e) => { if (e.src === "pc" || (e.src === "mic" && Math.abs(e.t - pad0) < 0.25)) return; if (on) taps.push({ midi: two && e.midi < 60 ? 50 : 71, t: e.t - t0 }); });
   const start = () => {
-    const ctx = audio(), beat = 60 / score.tempo, unit = score.den === 8 ? beat / 2 : beat, num = score.num, tA = ctx.currentTime + 0.35; t0 = tA + num * unit; taps = []; on = true; k++; put(out); paper.querySelectorAll(".note").forEach((n) => n.classList.remove("ok", "bad", "off")); put(s.tools, h("p.soft", "Слухай вступ і починай на «раз»."));
-    const total = score.total / 480 * beat; for (let i = 0; i < num + total / unit - 0.01; i++) { click(tA + i * unit, i % num === 0); if (i < num) go(() => { msg.className = "msg"; msg.textContent = i + 1; }, (0.35 + i * unit) * 1000); } go(() => { msg.textContent = "Грай"; }, (0.35 + num * unit) * 1000);
+    go.stop(); hush(); const ctx = audio(), beat = 60 / bpm, unit = score.den === 8 ? beat / 2 : beat, num = score.num, tA = ctx.currentTime + 0.35; t0 = tA + num * unit; taps = []; on = true; k++; put(out); paper.querySelectorAll(".note").forEach((n) => n.classList.remove("ok", "bad", "off")); put(s.tools, h("p.soft", "Слухай вступ і починай на «раз»."));
+    const total = score.total / 480 * beat; for (let i = 0; i < num + total / unit - 0.01; i++) { click(tA + i * unit, i % num === 0); if (i < num) go(() => { msg.className = "msg"; msg.textContent = tries > 1 ? `Ще не стукай: ${i + 1}` : i + 1; }, (0.35 + i * unit) * 1000); } glow(0.35 + num * unit, beat); go(() => { msg.textContent = "Грай"; }, (0.35 + num * unit) * 1000);
     expect([]); go(finish, (0.35 + num * unit + total + 0.25) * 1000);
   };
   const finish = () => {
-    on = false; const rep = judge(select(score, {}), taps, { bpm: score.tempo, debias: input.source === "mic" }); doneNotes(rep); const sc = Math.max(0, rep.pitch) * (0.35 + 0.65 * rep.rhythm); best = Math.max(best, sc);
+    on = false; lit(null); const rep = judge(select(score, {}), taps, { bpm, debias: input.source === "mic" }); doneNotes(rep); const sc = Math.max(0, rep.pitch) * (0.35 + 0.65 * rep.rhythm); best = Math.max(best, sc); const less = tries > 1 && sc < 0.75 && k < tries; if (less) bpm = Math.max(40, Math.round(bpm * 0.82));
     const els = new Map([...paper.querySelectorAll(".note")].map((n) => [n.dataset.ref, n])); rep.notes.forEach((n) => els.get(n.ref)?.classList.add(n.state === "ok" ? "ok" : n.state === "missed" ? "bad" : "off"));
-    msg.className = `msg ${sc > 0.8 ? "ok" : ""}`; msg.textContent = sc > 0.9 ? "Точно." : sc > 0.75 ? "Добре. Жовті ноти трохи збоку." : !taps.length ? "Не почув жодного удару." : rep.driftMs < -50 ? "Пришвидшуєшся. Слухай метроном." : "Порахуй уголос і спробуй ще раз.";
+    msg.className = `msg ${sc > 0.8 ? "ok" : ""}`; msg.textContent = sc > 0.9 ? "Точно." : sc > 0.75 ? "Добре. Жовті ноти трохи збоку." : !taps.length ? "Не почув жодного удару." : rep.driftMs < -50 ? "Пришвидшуєшся. Слухай метроном." : less ? `Ще раз, повільніше: темп ${bpm}.` : "Порахуй уголос і спробуй ще раз.";
     put(s.tools, sc < 0.9 && k < tries ? h("button.btn", { class: sc < 0.75 ? "main" : "", onclick: start }, "Ще раз") : null, h("button.btn", { onclick: hear }, icon("ear"), "Як має бути"), h("button.btn", { class: sc >= 0.75 || k >= tries ? "main" : "", onclick: () => done({ acc: best, tries: k }) }, "Далі"));
   };
-  const hear = () => { const ctx = audio(), beat = 60 / score.tempo, t = ctx.currentTime + 0.2; muteFor(score.total / 480 * beat); for (const st of score.steps) for (const n of st.notes) note(n.midi, { at: t + st.t / 480 * beat, dur: 0.12, vel: 0.5 }); for (let i = 0; i < score.total / 480; i++) click(t + i * beat, i % score.num === 0); };
-  put(s.tools, h("button.btn.main", { onclick: start }, icon("play"), "Почати"), h("button.btn", { onclick: hear }, icon("ear"), "Послухати"));
+  // нота засвічується саме тоді, коли треба торкнутися; у діагностиці підказки немає
+  const lit = (refs) => paper.querySelectorAll(".note").forEach((x) => x.classList.toggle("next", !!refs?.includes(x.dataset.ref))), glow = (from, beat) => { if (tries > 1) for (const st of score.steps) if (st.notes.length) go(() => lit(st.notes.map((x) => x.ref)), (from + st.t / 480 * beat) * 1000); };
+  const hear = () => { const ctx = audio(), beat = 60 / bpm, t = ctx.currentTime + 0.2; go.stop(); paper.querySelectorAll(".note").forEach((x) => x.classList.remove("ok", "bad", "off")); glow(0.2, beat); go(() => lit(null), (0.2 + score.total / 480 * beat) * 1000); muteFor(score.total / 480 * beat); for (const st of score.steps) for (const n of st.notes) note(n.midi, { at: t + st.t / 480 * beat, dur: 0.12, vel: 0.5 }); for (let i = 0; i < score.total / 480; i++) click(t + i * beat, i % score.num === 0); };
+  put(s.tools, h("button.btn.main", { onclick: start }, icon("play"), "Почати"), h("button.btn", { onclick: hear }, icon("ear"), "Послухати"), tries > 1 ? tempoCtl(() => bpm, (v) => { bpm = v; }, Math.max(120, score.tempo)) : null);
 }
 export function rhythmDrill(s, { n = 4, two = false, part } = {}, done) {
   let i = part?.i || 0, sum = part?.sum || 0, L = lvl("rhythm"); const step = () => { if (i >= n) { save(); return done({ acc: sum / n, text: `Середня точність ${pct(sum / n)}.` }); } s.setDots(n, i); rhythmTask(s, { score: rhythmSheet(L, Date.now() + i, { two: two || (L >= 3 && i % 2 === 1) }), h: i ? "Наступний ритм" : "Простукай ритм" }, (r) => { sum += r.acc; i++; part?.keep(i, sum); nudge(S, "rhythm", L, r.acc); L = lvl("rhythm"); step(); }); }; step();
@@ -80,14 +82,14 @@ export function rhythmDrill(s, { n = 4, two = false, part } = {}, done) {
 
 /* ---------- Запитання з варіантами ---------- */
 export function choice(s, { q, opts, right, why, seq, quick, gap = 0.75, hear: own }, done) {
-  s.clear(); s.kb.hidden = true; const go = timer(s), msg = h("p.msg"), hear = own || (() => { muteFor(4); hush(); sequence(seq, { gap }); }), sound = seq || own;
+  s.clear(); s.help("choice"); s.kb.hidden = true; const go = timer(s), msg = h("p.msg"), hear = own || (() => { muteFor(4); hush(); sequence(seq, { gap }); }), sound = seq || own;
   const bs = opts.map((o, i) => h("button.btn", { onclick: () => { s.beat(); bs.forEach((b) => { b.disabled = true; }); bs[right].classList.add("right"); if (i !== right) bs[i].classList.add("wrongo"); msg.className = `msg ${i === right ? "ok" : "bad"}`; msg.textContent = i === right ? "Так." : `Правильно: ${opts[right]}.`; const w = why && h("p", { style: { "text-align": "center", "margin-inline": "auto" } }, why); if (w) msg.after(w);
     if (quick || (i === right && !why)) go(() => done(i === right ? 1 : 0), i === right ? 550 : 1400); else put(s.tools, h("button.btn.main", { onclick: () => done(i === right ? 1 : 0) }, "Далі")); } }, o));
   put(s.body, h("div.mid.stack.lg", h("p.big-q", q), sound ? h("div.row", { style: { "justify-content": "center" } }, h("button.btn", { onclick: hear }, icon("ear"), "Ще раз")) : null, h("div.opts", { style: { "margin-inline": "auto" } }, bs), msg)); if (sound) { load(); go(hear, 250); }
 }
 /** Повторити послідовність на клавішах. */
 export function echoTask(s, { seq, h: head = "Повтори на клавішах", hintFirst = true, tries = 2, silent = false }, done) {
-  s.clear(); const kb = board(s, Math.min(...seq), Math.max(...seq)), go = timer(s), msg = h("p.msg"), dots = h("div.streak", { style: { "justify-content": "center" }, "aria-hidden": "true" }); let got = [], on = false, k = 0, best = 0;
+  s.clear(); s.help("echo"); const kb = board(s, Math.min(...seq), Math.max(...seq)), go = timer(s), msg = h("p.msg"), dots = h("div.streak", { style: { "justify-content": "center" }, "aria-hidden": "true" }); let got = [], on = false, k = 0, best = 0;
   const draw = () => put(dots, seq.map((_, i) => h(`i${i < got.length ? ".f" : ""}`)));
   const ready = () => { got = []; on = true; draw(); expect(seq); if (hintFirst) kb.mark(seq[0], "tip"); };
   let tid; const hear = () => { on = false; hush(); clearTimeout(tid); const d = 0.55; muteFor(seq.length * d); sequence(seq.map((m) => [m]), { gap: d }); msg.textContent = "Слухай"; msg.className = "msg"; tid = go(() => { msg.textContent = "Тепер ти"; ready(); }, (seq.length * d + 0.2) * 1000); };
@@ -101,7 +103,7 @@ export function earDrill(s, { n = 8, level, part } = {}, done) { let i = part?.i
 /* ---------- Акорди: набрати на клавіатурі ---------- */
 export function buildTask(s, it, done, { strict = false } = {}) {
   if (it.opts) return choice(s, { ...it, quick: true }, done);
-  s.clear(); const lo = it.show || strict ? Math.min(...it.answer) : 57, kb = board(s, Math.min(lo, 57), Math.max(...it.answer, 76), true), go = timer(s), msg = h("p.msg"); let got = new Set(), miss = false, lock = false, t;
+  s.clear(); s.help("build"); const lo = it.show || strict ? Math.min(...it.answer) : 57, kb = board(s, Math.min(lo, 57), Math.max(...it.answer, 76), true), go = timer(s), msg = h("p.msg"); let got = new Set(), miss = false, lock = false, t;
   const paint = () => { kb.clear(); if (it.show || miss) it.answer.forEach((m, i) => kb.mark(m, "tip", it.fing?.[i])); got.forEach((m) => kb.mark(m, "hR")); }; expect(it.answer); kb.ensure(it.answer);
   const pcs = (a) => new Set([...a].map((m) => mod(m, 12)));
   const check = () => { const g = [...got]; if (chordMatch(it, g)) { lock = true; g.forEach((m) => kb.mark(m, "good")); msg.className = "msg ok"; msg.textContent = "Так."; track({ notes: g.length, ok: miss ? 0 : g.length }); if (g.length > 1) { muteFor(1.2); g.forEach((m) => note(m, { dur: 1, vel: 0.5 })); } go(() => done(miss ? 0.3 : 1), 900); return; }
@@ -113,7 +115,7 @@ export function chordDrill(s, { n = 8, part } = {}, done) { let i = part?.i || 0
 
 /* ---------- Читання з листа ---------- */
 export function sightTask(s, { level = Math.max(1, Math.min(8, Math.round(Math.min(skill(S, "play") ?? 1.5, skill(S, "reading") ?? 1.5)))), seed = Date.now(), h: head = "Аркуш, якого ти не бачив" } = {}, done) {
-  s.clear(); const score = sightSheet(level, seed), paper = h("div.paper"), msg = h("p.msg", "Подивись пів хвилини: ключі, розмір, стрибки. Потім грай без зупинок."), out = h("div"); let bpm = score.tempo; put(s.body, h("h2", head), msg, paper, out);
+  s.clear(); s.help("sight", true); const score = sightSheet(level, seed), paper = h("div.paper"), msg = h("p.msg", "Подивись пів хвилини: ключі, розмір, стрибки. Потім грай без зупинок."), out = h("div"); let bpm = score.tempo; put(s.body, h("h2", head), msg, paper, out);
   const run = (s.run = new Run(paper, s.kb, { score, hints: 0, fingers: false }));
   const start = () => { put(s.tools, h("p.soft", "Помилився? Іди далі, не повертайся.")); run.tempo(bpm, { count: (n) => { msg.textContent = n || ""; }, done: (rep) => { if (rep.missed < rep.total) s.beat(); doneNotes(rep); const acc = rep.score * Math.min(1, (bpm / score.tempo) * 1.05); nudge(S, "play", level, acc); nudge(S, "reading", Math.max(1, level), rep.pitch); save(); msg.textContent = ""; put(out, resultCard(rep)); reveal(out); put(s.tools, h("button.btn", { onclick: () => run.demo(bpm) }, icon("ear"), "Як має звучати"), h("button.btn.main", { onclick: () => done({ acc, rep, text: `Рівень ${level}: ноти ${pct(rep.pitch)}, ритм ${pct(rep.rhythm)}.` }) }, "Далі")); } }); };
   put(s.tools, h("button.btn.main", { onclick: start }, icon("play"), "Грати"), seg([[0.75, "Повільніше"], [1, "Звичайно"], [1.2, "Швидше"]], 1, (v) => { bpm = Math.round(score.tempo * v); }, "Темп"));
@@ -123,7 +125,7 @@ export function sightDrill(s, { n = 3, part } = {}, done) { let i = part?.i || 0
 /* ---------- Гра подумки ---------- */
 export function mentalTask(s, { piece, from = 0, to } = {}, done) {
   // без інструмента: розібрати → уявити під метроном → відтворити з пам'яті
-  s.clear(); const go = timer(s); let score = piece && getScore(piece), title; if (score) { const p = S.pieces[piece] || {}; if (to === undefined) { const a = p.weak ? p.weak.from : (dayTurn() * 2) % Math.max(1, score.bars.length - 1); from = Math.min(a, Math.max(0, score.bars.length - 2)); to = Math.min(score.bars.length - 1, from + 1); } title = `${metaOf(piece).title}, такти ${from + 1}–${to + 1}`; }
+  s.clear(); s.help("mental"); const go = timer(s); let score = piece && getScore(piece), title; if (score) { const p = S.pieces[piece] || {}; if (to === undefined) { const a = p.weak ? p.weak.from : (dayTurn() * 2) % Math.max(1, score.bars.length - 1); from = Math.min(a, Math.max(0, score.bars.length - 2)); to = Math.min(score.bars.length - 1, from + 1); } title = `${metaOf(piece).title}, такти ${from + 1}–${to + 1}`; }
   else { const L = lvl("memory"); score = sightSheet(Math.min(4, Math.max(1, Math.round(L / 2) + 1)), Date.now(), { hands: "R" }); from = 0; to = L < 4 ? 1 : 2; title = "Новий уривок"; }
   const hand = score.usesR ? "R" : "L", sel = select(score, { from, to, hand }), seq = sel.steps.map((x) => Math.max(...x.notes.map((n) => n.midi))).slice(0, 12), paper = paperOf(score, { from, to, hand, fingers: true });
   const dir = seq.slice(1).map((m, i) => Math.sign(m - seq[i])), ups = dir.filter((x) => x > 0).length, downs = dir.filter((x) => x < 0).length, high = Math.max(...seq);

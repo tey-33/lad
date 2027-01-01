@@ -4,6 +4,7 @@ import { input, startMidi, startMic, stopMic, midiSupported, onInputChange, setS
 import { audio } from "../audio/sound.js";
 import { track, local, saveLocal } from "../core/store.js";
 import { advice } from "../core/evaluate.js";
+import { legend, helpDialog, firstTime } from "./explain.js"; import { onMark } from "./keyboard.js";
 
 let live = null;
 export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
@@ -13,8 +14,11 @@ export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
   s.title = h("h1", title); s.dots = h("div.dots", { "aria-hidden": "true" }); s.setDots = (n, p) => put(s.dots, Array.from({ length: n }, (_, i) => h(`i${i < p ? ".d" : i === p ? ".c" : ""}`)));
   if (dots) s.setDots(dots, pos);
   s.src = h("button.chip", { onclick: () => sourceDialog(), "aria-label": "Спосіб гри" }); s.body = h("div.s-body"); s.tools = h("div.s-tools"); s.kb = h(`div.s-kb${tall ? ".tall" : ""}`);
+  s.lgs = h("div.lgs.s-lg"); s.legend = legend(s.lgs); onMark(s.legend.add); s.cleanup.push(() => onMark(null)); let topic = null;
+  /** Яку підказку показує «?»; auto: відкрити її першого разу. */
+  s.help = (key, auto) => { topic = key; if (auto && !s.quiet) firstTime(key); };
   const src = () => chip(s.src); src(); s.cleanup.push(onInputChange(src));
-  put(el, h("div.s-top", h("button.gear", { "aria-label": "Вийти", onclick: () => exit() }, icon("close")), s.title, dots ? s.dots : null, s.src), s.body, s.tools, s.kb, h("div.s-foot"));
+  put(el, h("div.s-top", h("button.gear", { "aria-label": "Вийти", onclick: () => exit() }, icon("close")), s.title, dots ? s.dots : null, h("button.gear.ask-h", { "aria-label": "Що тут робити", onclick: () => helpDialog(topic) }, "?"), s.src), s.body, s.tools, s.lgs, s.kb, h("div.s-foot"));
   // час занять рахуємо лише поки людина щось робить
   const beat = () => { s.active = Date.now(); }; for (const e of ["pointerdown", "keydown"]) { addEventListener(e, beat); s.cleanup.push(() => removeEventListener(e, beat)); } s.beat = beat; beat();
   const tm = setInterval(() => { const now = Date.now(); if (!document.hidden && now - s.active < 45000) s.acc = (s.acc || 0) + (now - s.last) / 1000; s.last = now; if (s.acc >= 15) { track({ sec: Math.round(s.acc) }); s.acc = 0; } }, 1000);
@@ -22,7 +26,7 @@ export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
   const flush = () => { const sec = Math.round(s.acc || 0); s.acc = 0; track(sec ? { sec } : {}); }, hide = () => { if (document.hidden) flush(); };
   addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hide); s.cleanup.push(() => { clearInterval(tm); removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hide); if (s.acc >= 1) flush(); });
   let wl; navigator.wakeLock?.request("screen").then((w) => { wl = w; }).catch(() => {}); s.cleanup.push(() => wl?.release?.().catch?.(() => {}));
-  s.clear = () => { put(s.body); put(s.tools); put(s.kb); s.run?.destroy(); s.run = null; for (const f of s.once || []) f(); s.once = []; s.tools.hidden = false; s.kb.hidden = false; };
+  s.clear = () => { put(s.body); put(s.tools); put(s.kb); s.legend.clear(); s.run?.destroy(); s.run = null; for (const f of s.once || []) f(); s.once = []; s.tools.hidden = false; s.kb.hidden = false; };
   s.once = []; live = s; return s;
 }
 export function closeStage() { if (!live) return; const s = live; live = null; s.run?.destroy(); for (const f of [...(s.once || []), ...s.cleanup]) f(); document.body.classList.remove("stage"); }

@@ -12,7 +12,7 @@ export function touchDrill(s, { kinds, part } = {}, done) {
     put(s.tools, h("button.btn", { onclick: () => done({ acc: 0.8, text: "Сьогодні без вимірювання дотику." }) }, "Пропустити"), h("button.btn.main", { onclick: () => sourceDialog(() => input.source === "midi" && step()) }, "Під'єднати")); };
   const step = () => {
     if (input.source !== "midi") return noCable(); if (i >= list.length) return done({ acc: sum / list.length, text: `Вправ: ${list.length}. Середній результат ${pct(sum / list.length)}.` });
-    s.clear(); const k = list[i], T = TOUCH[k], score = touchScore(k), info = h("p.msg", T.p), paper = h("div.paper"), out = h("div"); let bpm = T.bpm, best = 0, tries = 0; s.setDots(list.length, i);
+    s.clear(); s.help("touch"); const k = list[i], T = TOUCH[k], score = touchScore(k), info = h("p.msg", T.p), paper = h("div.paper"), out = h("div"); let bpm = T.bpm, best = 0, tries = 0; s.setDots(list.length, i);
     put(s.body, h("h2", T.h), info, paper, out); const run = (s.run = new Run(paper, s.kb, { score, hints: 1 }));
     const next = () => { sum += best; i++; part?.keep(i, sum); step(); };
     const idle = (ok) => put(s.tools, h("button.btn", { class: ok ? "" : "main", onclick: go }, icon("play"), tries ? "Ще раз" : "Грати"), tries ? null : h("button.btn", { onclick: () => run.demo(bpm) }, icon("ear"), "Які ноти"), tempoCtl(() => bpm, (v) => { bpm = v; }, 120), h("button.btn", { class: ok ? "main" : "quiet", onclick: next }, tries ? "Далі" : "Пропустити"));

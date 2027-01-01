@@ -25,6 +25,7 @@ export function openAssessment(exit, { plan = false } = {}) {
   ORDER = S.prefs.goal?.v === "classic" ? BASE : [...BASE, "jazz"];
   const s = stage({ title: "Діагностика", exit, dots: ORDER.length }), old = partOf(S, "test"), out = {}; let prior = 1.5, k = 0; const sig = ORDER.join();
   const keep = () => { keepPart(S, "test", { k, out: { ...out }, prior, sig }); save(true); };
+  s.quiet = true;
   const begin = () => {
     s.clear(); s.kb.hidden = true; let ans = 1;
     if (old?.k && old.sig === sig && old.k < ORDER.length) { put(s.body, h("div.mid.stack.lg", { style: { "max-width": "560px" } }, h("h2", "Продовжимо діагностику"), h("p", `Пройдено частин: ${old.k} з ${ORDER.length}. Їхні результати збережено.`))); put(s.tools, h("button.btn", { onclick: () => { dropPart(S, "test"); save(true); openAssessment(exit, { plan }); } }, "Почати спочатку"), h("button.btn.main", { onclick: () => { Object.assign(out, old.out); prior = old.prior; k = old.k; load(); section(); } }, "Продовжити")); return; }

@@ -11,7 +11,7 @@ export async function go(hash, { miss = 0, limit = 45000 } = {}) {
     if (/^(Заняття закінчено|На сьогодні досить|Урок пройдено|Дуже чисто|Добре попрацював|Складно, і це)/.test(title)) break; if (document.querySelector(".s-body .prof")) { log.push(document.querySelector(".s-body h1").textContent); break; }
     if (s.jam?.trade) { const j = s.jam; j.trade.notes.forEach((n) => { if (Math.random() >= miss) j.got.push({ midi: n.midi, b: n.b }); }); j.end(); await slp(20); continue; }
     if (s.jam) { const j = s.jam; j.F.segs.forEach((g) => { [g.ch.third, g.ch.seventh ?? g.ch.pcs[0]].forEach((p, i) => { if (Math.random() >= miss) j.rec.push([60 + p, g.b + (j.F.comp ? 0 : i), 0.8, 0.7]); }); }); j.end(); await slp(30); continue; }
-    const rate = document.querySelector(".s-body .res .seg button[aria-pressed=false]"); if (rate && !document.querySelector(".s-body .res .seg button[aria-pressed=true]")) { rate.click(); await slp(20); continue; }
+    document.querySelectorAll("dialog[open]").forEach((d) => d.close()); const rate = document.querySelector(".s-body .res .seg button[aria-pressed=false]"); if (rate && !document.querySelector(".s-body .res .seg button[aria-pressed=true]")) { rate.click(); await slp(20); continue; }
     if (run?.state === "wait") { const x = run.m.expected[0]; if (Math.random() < miss) await hit(x.midi + 1); await hit(x.midi); await slp(4); continue; }
     if (run?.state === "tempo") { run.played = run.sel.steps.flatMap((q) => q.notes.filter(() => Math.random() >= miss).map((n) => ({ midi: n.midi, t: run.t0 + (q.t - run.sel.t0) * run.k, src: "midi" }))); run.finish(); await slp(20); continue; }
     if (run?.state === "demo") { run.stop(); continue; }

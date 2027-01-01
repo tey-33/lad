@@ -28,7 +28,7 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
   const stg = pieceStage(piece(id)); if (stg === "new" && two) st.hand = "R"; if (stg === "tempo") { st.mode = "tempo"; st.hints = 1; st.bpm = Math.round(score.tempo * Math.max(0.6, piece(id).tempo || 0.6)); } if (stg === "solo" || stg === "ready") { st.mode = "tempo"; st.hints = 0; st.bpm = score.tempo; }
 
   const main = () => {
-    s.clear(); const info = h("p.msg", NEXT[pieceStage(piece(id))]), paper = h("div.paper"), out = h("div"); put(s.body, info, paper, out);
+    s.clear(); s.help("piece", true); const info = h("p.msg", NEXT[pieceStage(piece(id))]), paper = h("div.paper"), out = h("div"); put(s.body, info, paper, out);
     const run = (s.run = new Run(paper, s.kb, { score, ...st, fingers: st.hints > 0, onBar: (b) => {
       if (run.state !== "idle") return; if (st.pick === null || b < st.pick) { st.pick = b; st.from = b; st.to = b; say(`Такт ${b + 1}. Торкнись останнього такту уривка.`); } else { st.to = b; st.pick = null; say(`Уривок: такти ${st.from + 1}–${st.to + 1}.`); } run.set({ from: st.from, to: st.to }); drawTools();
     } }));

@@ -4,6 +4,8 @@ import { isBlack, noteName, spell } from "../core/theory.js";
 import { press, lift } from "../audio/input.js";
 import { local } from "../core/store.js";
 
+/** Хто стежить за кольорами клавіш: легенда над клавіатурою. */
+let marked = null; export const onMark = (f) => { marked = f; };
 export function keyboard({ lo = 60, hi = 72, labels = true, silent = false } = {}) {
   while (isBlack(lo)) lo--; while (isBlack(hi)) hi++;
   const el = h("div.kb", { role: "group", "aria-label": "Клавіатура" }), inner = h("div.kb-in"); el.append(inner);
@@ -30,13 +32,14 @@ export function keyboard({ lo = 60, hi = 72, labels = true, silent = false } = {
   el.addEventListener("pointermove", (e) => { if (!ptr.has(e.pointerId)) return; const m = hitTest(e); if (m !== ptr.get(e.pointerId)) { up(e.pointerId); dn(e.pointerId, m); } });
   for (const t of ["pointerup", "pointercancel"]) el.addEventListener(t, (e) => up(e.pointerId));
 
+  const seen = (c) => { if (c) marked?.(c); };
   const CL = ["hR", "hL", "good", "wrong", "tip"];
   return {
     el, lo: A, hi: Z, ensure,
     down(m, on) { keys.get(m)?.classList.toggle("down", on); },
-    mark(m, cls, f) { const k = keys.get(m); if (!k) return; k.classList.remove(...CL); if (cls) k.classList.add(cls); label(m, f || null); },
+    mark(m, cls, f) { const k = keys.get(m); if (!k) return; k.classList.remove(...CL); if (cls) k.classList.add(cls); seen(cls); label(m, f || null); },
     clear(only) { for (const [m, k] of keys) if (CL.some((c) => k.classList.contains(c) && (!only || c === only))) { k.classList.remove(...CL); label(m, null); } },
-    flash(m, cls, ms = 350) { const k = keys.get(m); if (!k) return; const old = CL.filter((c) => k.classList.contains(c)); k.classList.remove(...CL); k.classList.add(cls); setTimeout(() => { if (k.classList.contains(cls)) { k.classList.remove(cls); k.classList.add(...old.filter((c) => c === "hR" || c === "hL")); } }, ms); },
+    flash(m, cls, ms = 350) { const k = keys.get(m); if (!k) return; const old = CL.filter((c) => k.classList.contains(c)); k.classList.remove(...CL); k.classList.add(cls); seen(cls); setTimeout(() => { if (k.classList.contains(cls)) { k.classList.remove(cls); k.classList.add(...old.filter((c) => c === "hR" || c === "hL")); } }, ms); },
     destroy() { ro.disconnect(); for (const m of ptr.values()) if (m !== null) lift(m); ptr.clear(); },
   };
 }

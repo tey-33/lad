@@ -9,7 +9,7 @@ import { JAZZ, lessonById } from "../content/course.js";
 import { GRADES } from "../core/grades.js";
 import { goalOf, pathLessons, techNow } from "./path.js";
 import { techTitle, HANDS } from "./jazz.js";
-import { pieceMap } from "./repo.js";
+import { pieceMap, adoptAll } from "./repo.js";
 import { TOPICS, topicById } from "../content/selfcheck.js";
 import { nextCheck } from "../core/selfcheck.js";
 import { openCheck } from "./selfcheck.js";
@@ -27,7 +27,7 @@ const home = () => { if (location.hash === "#/") dispatchEvent(new HashChangeEve
 
 /** Гама з переліку поточного грейду. */
 const tech = () => { const t = techNow(); return t && { cfg: { kind: t.kind, key: t.key, hand: t.hand }, title: techTitle(t.kind, t.key), why: `${HANDS[t.hand]}. ${GRADES[t.grade].name} просить темп ${t.bpm}.` }; };
-function opts() { const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
+function opts() { adoptAll(); const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
 
 /* План складається раз на день і зберігається: завдання не міняються під час заняття, телефон і комп'ютер бачать той самий список. */
 const slot = () => "plan.p";

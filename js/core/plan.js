@@ -53,6 +53,7 @@ export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic",
   if (due >= 4 || did.has("notes")) push({ id: "notes", kind: "notes", title: "Ноти на швидкість", why: due ? `Час повторити: ${due}.` : "На сьогодні все повторено.", min: 3 }, true);
 
   // 3. Наступний урок шляху. Основи й джаз у ньому вже чергуються, тож вибирати між ними не треба.
+  const work = active.find(([id]) => did.has(`piece:${id}`) || did.has(`mental:${id}`)) || active.find(([, p]) => pieceStage(p) !== "ready");
   const todo = lessons.filter((l) => !state.lessons[l.id]?.done || did.has(`lesson:${l.id}`)), next = todo[0], short = minutes <= 10, odd = dayNum(now) % 2 === 1;
   // Після перерви або важкого уроку спершу повторюємо, нове чекає
   const lastDone = lessons.filter((l) => state.lessons[l.id]?.done && dayNum(state.lessons[l.id].done) < dayNum(now)).sort((a, b) => state.lessons[b.id].done - state.lessons[a.id].done)[0];
@@ -60,10 +61,12 @@ export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic",
   const lesson = (l, why) => ({ id: `lesson:${l.id}`, kind: "lesson", lesson: l.id, jazz: !!l.jazz, title: l.title, why, min: 6 });
   if (rev) push({ ...lesson(rev, back ? "Повторення після перерви." : "Минулого разу було важко, тож повторимо."), review: back ? "gap" : "weak" }, true);
   const hold = rev && minutes <= 20;
-  if (next && !hold) push(lesson(next, next.jazz ? "Наступний урок шляху, джазовий." : "Наступний урок шляху."), true);
+  // У короткому занятті все не вміщається: кожен третій день замість нового уроку йде твір
+  const song = short && !rev && !test && work && dayNum(now) % 3 === 0 && !(next && did.has(`lesson:${next.id}`)) ? { id: `piece:${work[0]}`, kind: "piece", piece: work[0], title: pieces[work[0]].title, why: "Сьогодні замість нового уроку твір.", min: 7 } : null;
+  if (song) push(song, true); else if (next && !hold) push(lesson(next, next.jazz ? "Наступний урок шляху, джазовий." : "Наступний урок шляху."), true);
 
   // Теорія: одна коротка тема на день, щоб вправи далі питали вже про знайоме. У короткому занятті через день.
-  const th = theory && !test && (!short || odd || !next); if (th) push({ id: `lesson:${theory.id}`, kind: "lesson", lesson: theory.id, theory: true, title: theory.title, why: theory.again ? "Теорія. Минулого разу було важко, тож повторимо." : `Теорія. ${theory.about}`, min: 4 }, true);
+  const th = theory && !test && !song && (!short || odd || !next); if (th) push({ id: `lesson:${theory.id}`, kind: "lesson", lesson: theory.id, theory: true, title: theory.title, why: theory.again ? "Теорія. Минулого разу було важко, тож повторимо." : `Теорія. ${theory.about}`, min: 4 }, true);
 
   // Між уроками обидва боки лишаються в пальцях: коли урок з основ, поруч джазова вправа; гами через день, у довгому занятті щодня
   const nj = jazzDone ?? lessons.filter((l) => l.jazz && state.lessons[l.id]?.done).length, jb = goal === "jazz" && nj > 0 && !(next?.jazz && !hold) ? { ...jazzDrill(nj, now), jazz: true } : null, tb = touch && dayNum(now) % 3 === 0 ? { id: "touch", kind: "touch", title: "Дотик", why: "Гучність і зв'язність: через кабель їх можна виміряти.", min: 4 } : tech ? { id: "tech", kind: "tech", tech: tech.cfg, title: tech.title, why: tech.why, min: 4 } : null, long = minutes >= 35;
@@ -73,10 +76,9 @@ export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic",
   if (!short && (!self || long)) { if (jb && (long || odd || !tb)) push(jb, true); if (tb && (long || !odd || !jb)) push(tb, true); } else if (short && !next && (jb || tb)) push(jb && (odd || !tb) ? jb : tb, true);
 
   // 4. Робота над твором
-  const work = active.find(([id]) => did.has(`piece:${id}`) || did.has(`mental:${id}`)) || active.find(([, p]) => pieceStage(p) !== "ready");
   const fresh = work ? null : pickPiece(state, pieces, goal, now);
   if (fresh) push({ id: `piece:${fresh}`, kind: "piece", piece: fresh, fresh: true, title: pieces[fresh].title, why: "Новий твір під твій рівень.", min: 7 });
-  if (work) push({ id: `piece:${work[0]}`, kind: "piece", piece: work[0], title: pieces[work[0]].title, why: work[1].weak ? "Продовжимо з найслабшого місця." : "Працюємо уривками, потім разом.", min: 7 });
+  if (work) push({ id: `piece:${work[0]}`, kind: "piece", piece: work[0], title: pieces[work[0]].title, why: work[1].weak ? "Продовжимо з найслабшого місця." : work[1].of > 1 && work[1].got < work[1].of ? `Вивчено частин: ${work[1].got} з ${work[1].of}. Беремо наступний крок.` : "Працюємо уривками, потім разом.", min: 7 });
 
   // 5. Найслабша навичка, далі друга за слабкістю
   const drills = measured.map((k) => ({ id: DRILL[k].kind, ...DRILL[k], why: state.skills[k] ? val(k) <= low + 0.01 || !/найслабше/.test(DRILL[k].why) ? DRILL[k].why : `${SKILL_UA[k]}: підтягуємо по черзі.` : `${SKILL_UA[k]}: ще не вимірювали.` }));
@@ -96,13 +98,15 @@ export function teacherNote(state, blocks, now = Date.now()) {
   const by = (f) => blocks.find((b) => !b.done && !b.skip && f(b)), q = (b) => `«${b.title}»`, gap = gapDays(state, now), rev = by((b) => b.review), pc = by((b) => b.kind === "piece"), w = pc && state.pieces[pc.piece]?.weak, fresh = by((b) => b.kind === "lesson" && !b.review && !b.theory), th = by((b) => b.theory), out = [];
   if (by((b) => b.kind === "test")) return "Почнемо з діагностики. Далі завдання добиратимуться під твій рівень, вибирати самому не треба.";
   if (rev?.review === "gap") out.push(`Після перерви спершу пригадаємо знайоме: урок ${q(rev)}.`); else if (rev) out.push(`Урок ${q(rev)} минулого разу дався важко, тож сьогодні повторимо його.`);
-  if (w) out.push(`У творі ${q(pc)} минулого разу не вийшло в ${w.from === w.to ? `такті ${w.from + 1}` : `тактах ${w.from + 1}–${w.to + 1}`}. З цього місця й почнемо.`); else if (pc?.fresh) out.push(`Сьогодні новий твір: ${q(pc)}.`);
+  if (w) out.push(`У творі ${q(pc)} минулого разу не вийшло в ${w.from === w.to ? `такті ${w.a ?? w.from + 1}` : `тактах ${w.a ?? w.from + 1}–${w.b ?? w.to + 1}`}. З цього місця й почнемо.`); else if (pc?.fresh) out.push(`Сьогодні новий твір: ${q(pc)}.`);
   if (out.length < 2 && fresh) out.push(`Нове на сьогодні: урок ${q(fresh)}${th ? ` і тема з теорії ${q(th)}` : ""}.`); else if (out.length < 2 && th) out.push(`Сьогодні з теорії: ${q(th)}.`);
   if (!out.length) out.push(gap === null ? "Перше заняття: коротке й різне." : "Сьогодні закріплюємо знайоме."); return out.slice(0, 2).join(" ");
 }
 
 /** Чергові кроки для твору: руки окремо → разом повільно → темп → без підказок. */
 export function pieceStage(p = {}) {
+  if (p.of > 1 && p.got < p.of && !((p.both || 0) >= 0.88 && (p.tempo || 0) >= 0.95)) return p.parts && Object.keys(p.parts).length ? "parts" : "new";
+  if (p.of > 1 && (p.both || 0) < 0.6) return "tempo";
   if (!p.R && !p.L && !p.both) return "new";
   if ((p.both || 0) < 0.6) return "hands";
   if ((p.tempo || 0) < 0.95 || (p.both || 0) < 0.88) return "tempo";

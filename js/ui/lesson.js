@@ -12,14 +12,14 @@ import { S, save, track } from "../core/store.js";
 import { nudge } from "../core/state.js";
 import { review, dayKey } from "../core/srs.js";
 import { lessonAt } from "../core/part.js";
-import { getScore } from "./repo.js";
+import { getScore, fit, adopt, fullOf } from "./repo.js";
 import { patchPiece, piece, runCoach } from "./practice.js";
 import { choice, echoTask, buildTask, notesDrill, rhythmTask, earDrill, sightTask, mentalTask } from "./drills.js";
 import { jamTask, tradeTask, symbolDrill, jazzEarDrill, techScore } from "./jazz.js";
 import { bandFor } from "../core/jazz.js"; import { playBand } from "../audio/band.js"; 
 import { audio, hush, sequence, load, note } from "../audio/sound.js";
 
-export const scoreOf = (d) => (typeof d === "string" ? getScore(d) : d.tech ? techScore(...d.tech) : parseScore({ id: "x", title: "Вправа", tempo: 72, ...d }));
+export const scoreOf = (d) => (typeof d === "string" ? getScore(d) : fit(d.tech ? techScore(...d.tech) : parseScore({ id: "x", title: "Вправа", tempo: 72, ...d })));
 
 export function openLesson(id, exit) {
   const L = lessonById[id]; if (!L) return exit(); const s = stage({ title: L.title, exit, dots: L.steps.length }), { i: i0, res } = lessonAt(S.lessons[id], L.steps.length); let i = i0, sure = false;
@@ -50,7 +50,7 @@ export function openLesson(id, exit) {
     const cb = { count: (n) => { msg.className = "msg"; msg.textContent = n || ""; }, wrong: (r) => { s.beat(); msg.className = "msg bad"; msg.textContent = r.kind === "octave" ? "Та сама нота, інша октава." : "Інша клавіша."; }, step: () => { s.beat(); msg.textContent = ""; }, done: (rep) => {
       s.beat(); doneNotes(rep); tries++; const good = rep.score >= (x.mode === "wait" ? 0.75 : 0.8); msg.className = "msg"; msg.textContent = "";
       if (x.mode === "tempo") nudge(S, "play", L.level, rep.score);
-      if (pid) { const p = { on: true, last: Date.now() }, k = score.usesL && (x.hand || "both") !== "both" ? x.hand : "both"; p[k] = Math.max(piece(pid)[k] || 0, rep.score); if (x.mode === "tempo" && good && k === "both" && x.to === undefined) p.tempo = Math.max(piece(pid).tempo || 0, bpm / score.tempo); if (x.addPiece && !piece(pid).card) p.card = review(null, 2); patchPiece(pid, p); }
+      if (pid) { const p = { on: true, last: Date.now() }, k = score.usesL && (x.hand || "both") !== "both" ? x.hand : "both"; p[k] = Math.max(piece(pid)[k] || 0, rep.score); if (x.mode === "tempo" && good && k === "both" && x.to === undefined) p.tempo = Math.max(piece(pid).tempo || 0, bpm / score.tempo); if (x.addPiece && !piece(pid).card) p.card = review(null, 2); patchPiece(pid, p); if (fullOf(pid) !== pid) { adopt(pid); save(); } }
       const w = !good && x.mode === "tempo" ? weakSpot(rep, score.bars.length) : null;
       put(out, resultCard(rep)); reveal(out);
       put(s.tools, h("button.btn", { class: good ? "" : "main", onclick: () => { if (!good && x.mode === "tempo") { bpm = Math.max(40, Math.round(bpm * 0.85)); hints = 2; run.set({ hints }); } go(); } }, good ? "Ще раз" : x.mode === "tempo" ? "Ще раз, повільніше й з підказками" : "Ще раз"), w ? h("button.btn", { onclick: () => runCoach(s, { score, hand: x.hand || "both", from: w.from, to: w.to, target: bpm, done: () => playStep(x), back: () => playStep(x) }) }, "Відпрацювати складне місце") : null, h("button.btn", { class: good ? "main" : "", onclick: () => next(rep.score) }, good ? "Далі" : "Далі, повернусь пізніше"));
@@ -62,7 +62,7 @@ export function openLesson(id, exit) {
   const end = () => {
     const graded = res.filter((_, j) => L.steps[j]?.t !== "say"), acc = graded.length ? graded.reduce((a, b) => a + (b ?? 1), 0) / graded.length : 1; save1({ done: Date.now(), n: (S.lessons[id]?.n || 0) + 1, at: 0, res: [], acc: Math.max(S.lessons[id]?.acc || 0, acc) }); track({ did: `lesson:${id}`, blocks: 1 });
     s.clear(); s.kb.hidden = true; s.setDots(L.steps.length, L.steps.length); const nx = nextLesson(), pc = L.steps.find((x) => x.addPiece)?.addPiece, bad = L.steps.map((x, j) => [x, j]).filter(([x, j]) => x.t !== "say" && (res[j] ?? 1) < 0.7);
-    put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", L.theory ? "Тему пройдено" : "Урок пройдено"), h("p", L.theory ? `Правильних відповідей ${pct(acc)}. Тепер вправи питатимуть і про це.` : `Точність уроку ${pct(acc)}.`), pc ? h("p", `«${getScore(pc).title}» додано до твоїх творів. Завтра план запропонує зіграти її на холодну.`) : null, bad.length ? h("p.soft", `Варто повторити: ${bad.map(([x]) => (x.h || x.q).replace(/[.?:]$/, "").replace(/^./, (c) => c.toLowerCase())).slice(0, 3).join("; ")}.`) : null));
+    put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", L.theory ? "Тему пройдено" : "Урок пройдено"), h("p", L.theory ? `Правильних відповідей ${pct(acc)}. Тепер вправи питатимуть і про це.` : `Точність уроку ${pct(acc)}.`), pc ? h("p", fullOf(pc) !== pc ? `«${getScore(fullOf(pc)).title}» додано до твоїх творів, уже повністю. Далі заняття вестиме частинами.` : `«${getScore(pc).title}» додано до твоїх творів. Завтра план запропонує зіграти на холодну.`) : null, bad.length ? h("p.soft", `Варто повторити: ${bad.map(([x]) => (x.h || x.q).replace(/[.?:]$/, "").replace(/^./, (c) => c.toLowerCase())).slice(0, 3).join("; ")}.`) : null));
     put(s.tools, bad.length ? h("button.btn", { onclick: () => { i = bad[0][1]; step(); } }, "Повторити слабке") : null, nx ? h("button.btn", { onclick: () => openLesson(nx.id, exit) }, `Далі: ${nx.title}`) : null, h("button.btn.main", { onclick: exit }, "Готово"));
   };
   step();

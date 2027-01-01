@@ -185,3 +185,10 @@ table.t { border-collapse: collapse; width: 100%; } .t th, .t td { text-align: l
 }
 @media (max-height: 460px) and (orientation: landscape) { .s-top { padding-block: 3px; } .s-body { padding-block: 6px; gap: 6px; } .s-tools { padding-block: 4px; } .s-tools .btn, .s-tools .seg button { min-height: 36px; } .s-kb, .s-kb.tall { height: 32dvh; } .cell, .chart.wide .cell { min-height: 30px; } .s-body .msg { min-height: 0; } .s-body .paper { padding-block: 2px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+/* Робота над твором частинами */
+.guide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 16px; }
+.guide > .stack { flex: 1 1 340px; } .guide h2 { font-size: 1.1rem; } .guide + .msg:empty { min-height: 0; margin-block: -7px; }
+.parts { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; }
+.parts button { min-width: 40px; min-height: 40px; padding: 0 6px; border: 0; border-radius: 0 0 6px 6px; background: var(--tint); color: var(--ink); font-weight: 600; cursor: pointer; }
+.parts .ok { background: var(--ok); color: var(--sheet); } .parts .cur { outline: 3px solid var(--felt); outline-offset: -3px; }
+@media (max-width: 760px) { .parts { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .parts button { flex: none; } }

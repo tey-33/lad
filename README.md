@@ -51,4 +51,6 @@ npm run build  # оновити sw.js після будь-якої зміни
 
 ## Ліцензії
 
+Повні версії творів: набори [Mutopia Project](https://www.mutopiaproject.org) (Public Domain) і PDMX через [keyframe-library](https://github.com/NobiDevs/keyframe-library) (CC0).
+
 Звук: [Salamander Grand Piano V3](https://sfzinstruments.github.io/pianos/salamander), Alexander Holm, CC BY 3.0 (обрізано й стиснено). Нотні знаки LadNoty: перейменована підмножина [Bravura](https://github.com/steinbergmedia/bravura), Steinberg. Літери: [Geologica](https://github.com/googlefonts/geologica): SIL OFL 1.1, текст у `assets/fonts/OFL.txt`. QR-коди: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), Kazuhiko Arase, MIT. Мелодії в курсі народні, належать до суспільного надбання або написані для «Ладу». Класика з `js/content/classics.js`: набори [Mutopia Project](https://www.mutopiaproject.org) зі статусом Public Domain.

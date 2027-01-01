@@ -5,34 +5,58 @@ import { Run } from "./run.js";
 import { weakSpot, PassageCoach } from "../core/evaluate.js";
 import { review, dayNum } from "../core/srs.js";
 import { nudge } from "../core/state.js";
-import { pieceStage } from "../core/plan.js";
 import { S, save, saveLocal, track, local } from "../core/store.js";
-import { getScore, metaOf } from "./repo.js";
+import { getScore, metaOf, keysNow } from "./repo.js";
+import { partsOf, nextTask, stepOf, record, partDone } from "../core/parts.js";
+import { KEYS, barNo } from "../core/score.js";
 import { input } from "../audio/input.js";
 
 export const piece = (id) => S.pieces[id] || {};
 export function patchPiece(id, p) { S.pieces[id] = { ...S.pieces[id], ...p, u: Date.now() }; save(); }
 
-const NEXT = {
-  new: "Послухай приклад, потім зіграй праву руку без метронома.", hands: "Грай руки окремо, доки кожна вийде чисто, потім разом.",
-  tempo: "Ноти вже є. Тепер у темпі, піднімаючи його потроху.", solo: "Залишилось без підказок і пальців: перевір, чи знаєш п'єсу сам.", ready: "П'єса готова. Повертайся до неї, коли нагадає план дня.",
-};
+const HAND = { R: "права рука", L: "ліва рука", both: "обидві руки" };
+/** Що саме зараз робити й навіщо: два короткі речення для новачка. */
+function taskText(t, score, bpm) {
+  const no = (b) => barNo(score, b);
+  const all = partsOf(score), many = all.count > 1, u = t.part === null ? null : all[t.part], bars = `такти ${no(t.from)}–${no(t.to)}`;
+  const head = t.kind === "join" ? `Разом частини ${all[t.part - 1].n} і ${u.n}, ${bars}` : t.kind === "recall" ? `Пригадаємо частину ${u.n}, ${bars}` : u && many ? `Частина ${u.n} з ${all.count}, ${bars}` : "Уся п'єса";
+  const two = u ? u.R && u.L : true, one = u && !two ? HAND[u.R ? "R" : "L"] : null, cap = (x) => x[0].toUpperCase() + x.slice(1);
+  const body = { hand: `${cap(HAND[t.hand])}, без метронома. Застосунок чекає на кожну ноту, тож не поспішай.`, both: `${cap(one || "обидві руки разом")}, без метронома. Застосунок чекає, доки зіграєш кожну ноту.`, tempo: `${cap(one || "обидві руки")} під метроном, темп ${bpm}. Спершу прозвучить відлік.`, join: `Дві вивчені частини без зупинки між ними, темп ${bpm}.`, recall: `Починаємо з того, що вже виходило: так воно закріплюється. Темп ${bpm}.`, whole: `Від початку до кінця, темп ${bpm}. Помилка не привід зупинятися.`, solo: `У справжньому темпі ${bpm}, без підказок і пальців.`, ready: "П'єса готова. Грай для задоволення, а план нагадає, коли її повторити." }[t.kind];
+  return [head, body];
+}
+const GO = (t, was, score) => { const n = t.part === null ? 0 : partsOf(score)[t.part].n; if (t.kind === "whole") return was?.kind === "whole" ? "Далі: трохи швидше" : "Далі: уся п'єса"; if (t.kind === "solo") return "Далі: без підказок"; if (t.kind === "join") return "Далі: дві частини разом"; if (was && (was.part !== t.part || was.kind === "join" || was.kind === "recall")) return `Далі: частина ${n}`; return { hand: t.hand === "L" ? "Далі: ліва рука" : "Далі: права рука", both: "Далі: обидві руки", tempo: was?.kind === "tempo" ? "Далі: швидше" : "Далі: під метроном" }[t.kind]; };
+const same = (a, b) => a && b && a.kind === b.kind && a.part === b.part && a.hand === b.hand && a.ratio === b.ratio;
+/** Один раз питаємо про інструмент, якщо у творі є ноти за межами короткої клавіатури. */
+function askKeys(done) {
+  const d = dialog("Скільки клавіш на твоєму інструменті?", h("p", "У цьому творі є дуже низькі або дуже високі ноти. Якщо таких клавіш немає, застосунок перенесе їх на октаву ближче."), h("div.row", [[61, "61"], [76, "76"], [88, "88"]].map(([v, t]) => h("button.btn", { onclick: () => { S.prefs.keys = { v, u: Date.now() }; save(); d.close(); } }, t))), h("p.soft.small", "Порахуй усі клавіші, білі й чорні. Змінити відповідь можна в налаштуваннях."));
+  d.addEventListener("close", done, { once: true });
+}
 
+let asked = false;
 export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
-  const score = getScore(id), meta = metaOf(id); if (!score) { toast("Цього твору вже немає."); return exit?.(); }
+  const score = getScore(id), meta = metaOf(id); if (score && !keysNow() && !asked && (score.lo < KEYS[61][0] || score.hi > KEYS[61][1])) { asked = true; return askKeys(() => openPiece(id, { cold, exit, onDone, plan })); } if (!score) { toast("Цього твору вже немає."); return exit?.(); }
   if (!piece(id).on) patchPiece(id, { on: true });
-  const s = stage({ title: meta.title, exit }), two = score.usesR && score.usesL, last = score.bars.length - 1;
+  const no = (b) => barNo(score, b), s = stage({ title: meta.title, exit }), two = score.usesR && score.usesL, last = score.bars.length - 1;
   if (cold) return coldTry(s, id, score, meta, exit, onDone);
   const st = { hand: "both", mode: "wait", hints: 2, bpm: Math.max(36, Math.round(score.tempo * 0.6)), from: 0, to: last, pick: null };
   let auto = plan && piece(id).weak, played = false; // у занятті дня починаємо з місця, яке не вийшло
-  const stg = pieceStage(piece(id)); if (stg === "new" && two) st.hand = "R"; if (stg === "tempo") { st.mode = "tempo"; st.hints = 1; st.bpm = Math.round(score.tempo * Math.max(0.6, piece(id).tempo || 0.6)); } if (stg === "solo" || stg === "ready") { st.mode = "tempo"; st.hints = 0; st.bpm = score.tempo; }
+  const units = partsOf(score), today = dayNum(), find = () => nextTask(score, piece(id), { today, recall: !!plan }); let task = null, free = false, fails = 0;
+  const take = (t) => { if (!same(t, task)) fails = 0; task = t; free = false; Object.assign(st, { hand: t.hand, mode: t.mode, hints: t.hints, from: t.from, to: t.to, pick: null }); if (t.ratio) st.bpm = Math.max(30, Math.round(score.tempo * t.ratio)); }; take(find());
 
   const main = () => {
-    s.clear(); s.help("piece", true); const info = h("p.msg", NEXT[pieceStage(piece(id))]), paper = h("div.paper"), out = h("div"); put(s.body, info, paper, out);
+    s.clear(); s.help("piece", true); const info = h("p.msg"), paper = h("div.paper"), out = h("div"), guide = h("div.panel.guide"); put(s.body, guide, info, paper, out);
     const run = (s.run = new Run(paper, s.kb, { score, ...st, fingers: st.hints > 0, onBar: (b) => {
-      if (run.state !== "idle") return; if (st.pick === null || b < st.pick) { st.pick = b; st.from = b; st.to = b; say(`Такт ${b + 1}. Торкнись останнього такту уривка.`); } else { st.to = b; st.pick = null; say(`Уривок: такти ${st.from + 1}–${st.to + 1}.`); } run.set({ from: st.from, to: st.to }); drawTools();
+      if (run.state !== "idle") return; free = true; if (st.pick === null || b < st.pick) { st.pick = b; st.from = b; st.to = b; say(`Такт ${no(b)}. Торкнись останнього такту уривка.`); } else { st.to = b; st.pick = null; say(`Уривок: такти ${no(st.from)}–${no(st.to)}.`); } run.set({ from: st.from, to: st.to }); drawTools(); drawGuide();
     } }));
     const say = (t, c = "") => { info.textContent = t; info.className = `msg ${c}`; };
+    const drawGuide = () => {
+      const p = piece(id), [head, body] = free ? ["Вільна гра", `${st.from || st.to < last ? `Такти ${no(st.from)}–${no(st.to)}` : "Уся п'єса"}, ${HAND[st.hand]}. Зроблене зарахується частинам, які ввійшли в уривок.`] : taskText(task, score, st.bpm);
+      put(guide, h("div.stack", { style: { gap: "4px" } }, h("h2", head), h("p", body), score.moved ? h("p.soft.small", "Ноти, для яких на твоєму інструменті немає клавіш, перенесено на октаву.") : null),
+        free ? h("button.btn", { onclick: () => { take(find()); main(); } }, "Повернутися до порядку") : null,
+        units.count > 1 ? h("div.parts", { role: "group", "aria-label": "Частини твору" }, units.filter((u) => u.same === undefined).map((u) => { const ok = partDone(score, p, u), cur = !free && task.part === u.i; return h(`button${ok ? ".ok" : ""}${cur ? ".cur" : ""}`, { "aria-label": `Частина ${u.n}, такти ${no(u.from)}–${no(u.to)}${ok ? ", вивчено" : ""}`, "aria-current": cur ? "step" : null, onclick: () => { if (run.state !== "idle") return; take(stepOf(score, piece(id), u)); main(); } }, String(u.n)); })) : null);
+      const strip = guide.querySelector(".parts"), cur = strip?.querySelector(".cur"); if (cur) strip.scrollLeft = cur.offsetLeft - strip.offsetLeft - 90;
+    };
+    const show = () => { const m = units.count > 1 && st.from ? run.svg?.querySelector(`.mbar[data-bar="${st.from}"]`) : null, box = paper.closest(".s-body"); if (m && box) box.scrollTop += m.getBoundingClientRect().top - box.getBoundingClientRect().top - 12; };
     const go = () => {
       put(out); say(""); s.beat(); if (run.state !== "idle") { run.stop(); say("Зупинено."); return drawTools(); }
       run.set({ hand: st.hand, from: st.from, to: st.to, hints: st.hints, fingers: st.hints > 0 });
@@ -41,13 +65,16 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
       drawTools();
     };
     const finish = (rep) => {
-      doneNotes(rep); const whole = st.from === 0 && st.to === last, p = { ...piece(id) }, k = !two ? "both" : st.hand;
-      const w = weakSpot(rep, score.bars.length); p.weak = w ? { from: w.from, to: w.to, hand: st.hand } : whole ? null : p.weak;
+      doneNotes(rep); const whole = st.from === 0 && st.to === last, was = free ? null : task, p = { ...piece(id) }, k = !two ? "both" : st.hand;
+      const w = weakSpot(rep, score.bars.length); p.weak = w ? { from: w.from, to: w.to, hand: st.hand, a: no(w.from), b: no(w.to) } : whole || (p.weak && st.from <= p.weak.from && st.to >= p.weak.to) ? null : p.weak;
+      Object.assign(p, record(score, p, rep, { hand: k, from: st.from, to: st.to, bpm: st.bpm, today, kind: was?.kind }));
       if (whole) { p[k] = Math.max(p[k] || 0, rep.score); if (rep.mode === "tempo" && k === "both") { if (rep.score >= 0.85) p.tempo = Math.max(p.tempo || 0, st.bpm / score.tempo); if (rep.score >= 0.88 && st.bpm >= score.tempo * 0.95 && st.hints === 0) p.solo = true; if (st.hints === 0) nudge(S, "play", meta.level, rep.score * Math.min(1, st.bpm / score.tempo)); } }
       p.last = Date.now(); if (whole && k === "both" && !p.card && rep.score > 0.6) p.card = review(null, 2);
       patchPiece(id, p); track({ did: `piece:${id}` }); played = true;
-      const act = [w ? h("button.btn.main", { onclick: () => coach(w) }, w.from === w.to ? `Відпрацювати такт ${w.from + 1}` : `Відпрацювати такти ${w.from + 1}–${w.to + 1}`) : null, nextBtn(rep, whole), h("button.btn", { onclick: go }, "Ще раз"), rep.mode === "tempo" && run.tape?.length ? h("button.btn", { onclick: () => { if (run.state !== "idle") { run.stop(); return drawTools(); } run.replay(drawTools); drawTools(); } }, icon("ear"), "Послухати себе") : null];
-      put(out, resultCard(rep, { extra: h("div.row", act) })); say(""); drawTools(); reveal(out); onDone?.(rep);
+      if (units.count > 1 && p.got === p.of && !p.card) { p.card = review(null, 2); patchPiece(id, { card: p.card }); }
+      const nx = was ? find() : null, end = nx?.kind === "ready", on = nx && !end && !same(nx, was), lower = was && was.mode === "tempo" && !on && !end && ++fails >= 2 && st.bpm > 36;
+      const act = [on ? h("button.btn.main", { onclick: () => { take(nx); main(); } }, GO(nx, was, score)) : null, lower ? h("button.btn.main", { onclick: () => { st.bpm = Math.max(30, Math.round(st.bpm * 0.85)); drawGuide(); go(); } }, `Повільніше: ${Math.max(30, Math.round(st.bpm * 0.85))}`) : null, w ? h("button.btn", { class: on || lower ? "" : "main", onclick: () => coach(w) }, w.from === w.to ? `Відпрацювати такт ${no(w.from)}` : `Відпрацювати такти ${no(w.from)}–${no(w.to)}`) : null, was ? null : nextBtn(rep, whole), h("button.btn", { class: on || lower || w ? "" : "main", onclick: go }, "Ще раз"), rep.mode === "tempo" && run.tape?.length ? h("button.btn", { onclick: () => { if (run.state !== "idle") { run.stop(); return drawTools(); } run.replay(drawTools); drawTools(); } }, icon("ear"), "Послухати себе") : null];
+      put(out, resultCard(rep, { extra: h("div.stack", end ? h("p", "П'єса готова. План дня нагадає, коли зіграти її знову.") : was && !on ? h("p.soft", "Щоб іти далі, потрібно 85%.") : null, h("div.row", act)) })); say(""); drawGuide(); drawTools(); reveal(out); onDone?.(rep);
     };
     const nextBtn = (rep, whole) => {
       if (rep.score < 0.85) return null; let t, f;
@@ -55,12 +82,12 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
       else if (st.mode === "wait") { t = "Тепер у темпі"; f = () => { st.mode = "tempo"; st.hints = 1; }; } else if (st.bpm < score.tempo) { const b = Math.min(score.tempo, Math.round(st.bpm * 1.12)); t = `Швидше: ${b}`; f = () => { st.bpm = b; }; } else if (st.hints > 0) { t = "Без підказок"; f = () => { st.hints = 0; }; }
       return t ? h("button.btn", { class: rep.score > 0.95 ? "main" : "", onclick: () => { f(); run.set({ hand: st.hand, hints: st.hints }); go(); } }, t) : null;
     };
-    const coach = (w) => { const from = { ...st }; runCoach(s, { score, hand: st.hand, from: w.from, to: w.to, target: st.mode === "tempo" ? st.bpm : Math.round(score.tempo * 0.8), start: Math.round((st.mode === "tempo" ? st.bpm : score.tempo * 0.8) * 0.65), done: () => { patchPiece(id, { weak: null, last: Date.now() }); track({ did: `piece:${id}` }); played = true; Object.assign(st, from); main(); }, back: main, credit: () => { track({ did: `piece:${id}` }); played = true; } }); };
+    const coach = (w) => { const from = { ...st }; runCoach(s, { score, hand: st.hand, from: w.from, to: w.to, target: st.mode === "tempo" ? st.bpm : Math.round(score.tempo * 0.8), start: Math.round((st.mode === "tempo" ? st.bpm : score.tempo * 0.8) * 0.65), done: () => { patchPiece(id, { weak: null, last: Date.now() }); track({ did: `piece:${id}` }); played = true; Object.assign(st, from); if (!free) take(find()); main(); }, back: main, credit: () => { track({ did: `piece:${id}` }); played = true; } }); };
     const drawTools = () => {
       const busy = run.state !== "idle", part = st.from > 0 || st.to < last;
       const small = matchMedia("(max-width: 760px), (max-height: 460px)").matches, opts = () => [
-          two ? opt("Рука", seg([["L", "Ліва"], ["both", "Обидві"], ["R", "Права"]], st.hand, (v) => { st.hand = v; run.set({ hand: v }); }, "Рука")) : null,
-          opt("Режим", seg([["wait", "Чекає на мене"], ["tempo", "У темпі"]], st.mode, (v) => { st.mode = v; if (v === "tempo" && st.hints === 2) st.hints = 1; redraw(); }, "Режим")),
+          two ? opt("Рука", seg([["L", "Ліва"], ["both", "Обидві"], ["R", "Права"]], st.hand, (v) => { st.hand = v; free = true; run.set({ hand: v }); drawGuide(); }, "Рука")) : null,
+          opt("Режим", seg([["wait", "Чекає на мене"], ["tempo", "У темпі"]], st.mode, (v) => { st.mode = v; free = true; drawGuide(); if (v === "tempo" && st.hints === 2) st.hints = 1; redraw(); }, "Режим")),
           st.mode === "tempo" ? tempoCtl(() => st.bpm, (v) => { st.bpm = v; }, Math.max(160, Math.round(score.tempo * 1.3))) : null,
           opt("Підказки", seg([[2, "Підказки"], [1, "Після помилки"], [0, "Без них"]], st.hints, (v) => { st.hints = v; run.set({ hints: v, fingers: v > 0 }); }, "Підказки")),
           score.chg ? opt("Супровід", seg([[true, "З бендом"], [false, "Сам"]], local.band !== false, (v) => { local.band = v; saveLocal(); if (v && input.source === "mic" && !local.phones) toast("Мікрофон чує бенд із динаміка. Надягни навушники й увімкни їх у налаштуваннях.", 5000); }, "Супровід")) : null];
@@ -69,11 +96,11 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
       put(s.tools, h("button.btn.main", { onclick: go }, icon(busy ? "stop" : "play"), busy ? "Стоп" : "Грати"),
         busy ? null : [h("button.btn", { onclick: () => { put(out); run.set({ hand: st.hand, from: st.from, to: st.to }); run.demo(st.mode === "tempo" ? st.bpm : Math.round(score.tempo * 0.8), drawTools); drawTools(); } }, icon("ear"), "Приклад"),
           small ? h("button.btn", { onclick: open }, `${two ? { L: "Ліва", R: "Права", both: "Обидві" }[st.hand] + ", " : ""}${st.mode === "wait" ? "чекає" : `темп ${st.bpm}`}`) : opts(),
-          part ? h("button.btn.quiet", { onclick: () => { st.from = 0; st.to = last; st.pick = null; run.set({ from: 0, to: last }); drawTools(); } }, "Уся п'єса") : null,
-          piece(id).weak ? h("button.btn", { onclick: () => coach(piece(id).weak) }, `Складне місце: ${piece(id).weak.from + 1}–${piece(id).weak.to + 1}`) : null,
+          part ? h("button.btn.quiet", { onclick: () => { st.from = 0; st.to = last; st.pick = null; free = true; run.set({ from: 0, to: last }); drawTools(); drawGuide(); } }, "Уся п'єса") : null,
+          piece(id).weak ? h("button.btn", { onclick: () => coach(piece(id).weak) }, `Складне місце: ${no(piece(id).weak.from)}–${no(piece(id).weak.to)}`) : null,
           plan && played ? h("button.btn", { class: Date.now() - s.t0 > plan * 6e4 ? "main" : "", onclick: exit }, "Далі за планом") : null]);
     };
-    drawTools(); if (auto) { const w = auto; auto = null; coach(w); }
+    drawTools(); drawGuide(); setTimeout(show, 60); if (auto) { const w = auto; auto = null; coach(w); }
   };
   main();
 }
@@ -84,7 +111,7 @@ function coldTry(s, id, score, meta, exit, onDone) {
   put(s.body, info, paper, out); const run = (s.run = new Run(paper, s.kb, { score, hints: 0, fingers: false }));
   put(s.tools, h("button.btn.main", { onclick: () => { put(s.tools); run.tempo(bpm, { count: (n) => { info.textContent = n || ""; }, done: (rep) => {
     doneNotes(rep); const g = rep.score >= 0.92 ? 3 : rep.score >= 0.8 ? 2 : rep.score >= 0.6 ? 1 : 0, card = review(p.card, g), w = weakSpot(rep, score.bars.length);
-    patchPiece(id, { card, last: Date.now(), weak: w ? { from: w.from, to: w.to, hand: "both" } : null }); track({ did: `cold:${id}` });
+    patchPiece(id, { card, last: Date.now(), weak: w ? { from: w.from, to: w.to, hand: "both", a: barNo(score, w.from), b: barNo(score, w.to) } : null }); track({ did: `cold:${id}` });
     const d = card.due - dayNum();
     info.textContent = ""; put(out, resultCard(rep, { title: g >= 2 ? "Закріпилось" : "Ще не закріпилось", extra: h("div.stack", h("p", d > 0 ? `Наступна перевірка через ${d} дн.` : "Повернемось до п'єси вже сьогодні."), h("div.row", w ? h("button.btn.main", { onclick: () => runCoach(s, { score, hand: "both", from: w.from, to: w.to, target: bpm, done: exit, back: exit }) }, "Відпрацювати слабке місце") : null, h("button.btn", { onclick: exit }, "Готово"))) })); reveal(out); onDone?.(rep);
   } }); } }, icon("play"), `Почати, темп ${bpm}`));
@@ -92,7 +119,7 @@ function coldTry(s, id, score, meta, exit, onDone) {
 
 /** Тренер уривка: повільно до чистого, тоді швидше, тоді назад у контекст. */
 export function runCoach(s, { score, hand, from, to, target, start, done, back, credit }) {
-  s.clear(); const c = new PassageCoach(target, start), paper = h("div.paper"), info = h("p.msg", ""), stat = h("div.row.between.panel"); let paused = true, auto;
+  s.clear(); const no = (b) => barNo(score, b), c = new PassageCoach(target, start), paper = h("div.paper"), info = h("p.msg", ""), stat = h("div.row.between.panel"); let paused = true, auto;
   put(s.body, stat, info, paper);
   const mini = () => ({ from: c.stage === "context" ? Math.max(0, from - 1) : from, to: c.stage === "context" ? Math.min(score.bars.length - 1, to + 1) : to });
   const run = (s.run = new Run(paper, s.kb, { score, hand, from, to, hints: 1 })); s.once.push(() => clearTimeout(auto));
@@ -105,6 +132,6 @@ export function runCoach(s, { score, hand, from, to, target, start, done, back, 
     if (r === "done") { paused = true; put(stat, h("div", h("h2", "Складне місце пройдено"), h("p", `${c.reps} спроб, з них чистих ${c.good}. Завтра перевіримо на холодну: ніч закріплює краще за ще сто повторів.`))); return put(s.tools, h("button.btn.main", { onclick: done }, "Далі")); }
     draw(); auto = setTimeout(() => { if (!paused) go(); }, 1700);
   } }); }; let idle = 0;
-  draw(); info.textContent = `Такти ${from + 1}–${to + 1}. Починаємо повільно.`;
+  draw(); info.textContent = `Такти ${no(from)}–${no(to)}. Починаємо повільно.`;
 }
 export { closeStage, input, pct, local };

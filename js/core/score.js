@@ -120,6 +120,21 @@ export function finish(s) {
   return s;
 }
 
+/** Номер такту, як у нотах: неповний такт на початку не рахується. */
+export const barNo = (s, b) => Math.max(1, b + (s.pickup ? 0 : 1));
+
+/** Клавіатури, на яких бракує крайніх клавіш: найнижча й найвища нота. */
+export const KEYS = { 61: [36, 96], 76: [28, 103], 88: [21, 108] };
+const fits = new WeakMap();
+/** Ноти, яких на інструменті немає, переносимо на октаву ближче. */
+export function fitKeys(s, keys) {
+  const [lo, hi] = KEYS[keys] || KEYS[88]; if (s.lo >= lo && s.hi <= hi) return s;
+  const m = fits.get(s) || {}; fits.set(s, m); if (m[keys]) return m[keys]; let moved = 0;
+  const one = (n) => { let d = 0; while (n.midi + d * 12 < lo) d++; while (n.midi + d * 12 > hi) d--; if (d) moved++; return { ...n, midi: n.midi + d * 12, oct: n.oct + d }; };
+  const hand = (l) => l.map((e) => { const seen = new Set(); return { ...e, notes: e.notes.map(one).filter((n) => !seen.has(n.midi) && seen.add(n.midi)).sort((a, b) => a.midi - b.midi) }; });
+  const out = finish({ ...s, hands: { R: hand(s.hands.R), L: hand(s.hands.L) } }); out.moved = moved; return (m[keys] = out);
+}
+
 /** Що грати: одна рука чи обидві, певні такти. */
 export function select(score, { hand = "both", from = 0, to = score.bars.length - 1, tail = false } = {}) {
   const t0 = score.bars[from].t, end = score.bars[to].t + score.bars[to].len;
@@ -128,7 +143,7 @@ export function select(score, { hand = "both", from = 0, to = score.bars.length 
     const inside = st.t >= t0 - 1 && st.t < end - 1;
     const isTail = tail && !inside && Math.abs(st.t - end) < 1;
     if (!inside && !isTail) continue;
-    const notes = st.notes.filter((n) => hand === "both" || n.hand === hand);
+    const seen = new Set(), notes = st.notes.filter((n) => hand === "both" ? !seen.has(n.midi) && seen.add(n.midi) : n.hand === hand); // одна клавіша на дві руки: грати її раз
     if (notes.length) steps.push({ ...st, notes, tail: isTail });
   }
   return { steps, t0, end, from, to, hand };
@@ -156,7 +171,7 @@ export function fromNotes(meta, raw) {
       if (t > cur + 1) fillRest(cur, t);
       const grp = on.get(t).sort((a, b) => a.midi - b.midi), next = times[i + 1] ?? total;
       const len = Math.min(Math.max(...grp.map((n) => n.d)), next - t);
-      let tt = t; const stopAll = t + Math.max(len, 60);
+      let tt = t; const stopAll = t + Math.max(len, 40);
       while (tt < stopAll - 1) {
         const stop = Math.min(stopAll, barEnd(tt)), parts = split(stop - tt);
         parts.forEach((d) => {
@@ -175,9 +190,9 @@ export function fromNotes(meta, raw) {
 /** Розкласти довжину на звичні тривалості. */
 export function split(ticks) {
   const out = []; let left = Math.round(ticks);
-  const opts = [[1920], [1440, 1], [960], [720, 1], [480], [360, 1], [320, 0, 1], [240], [160, 0, 1], [120], [80, 0, 1], [60]];
-  const names = { 1920: "w", 1440: "h", 960: "h", 720: "q", 480: "q", 360: "e", 320: "q", 240: "e", 160: "e", 120: "s", 80: "s", 60: "x" };
-  while (left >= 55) {
+  const opts = [[1920], [1440, 1], [960], [720, 1], [480], [360, 1], [320, 0, 1], [240], [160, 0, 1], [120], [80, 0, 1], [60], [40, 0, 1]];
+  const names = { 1920: "w", 1440: "h", 960: "h", 720: "q", 480: "q", 360: "e", 320: "q", 240: "e", 160: "e", 120: "s", 80: "s", 60: "x", 40: "x" };
+  while (left >= 39) {
     const o = opts.find(([v, dot, tr]) => v <= left + 1 && (!tr || Math.abs(left - v) < 2 || mod(left, 160) < 2 && mod(left, 60) > 1)) || [60];
     out.push({ base: names[o[0]], dots: o[1] ? 1 : 0, trip: o[2] ? 1 : 0 }); left -= o[0];
   }

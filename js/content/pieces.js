@@ -4,6 +4,7 @@
 import { parseScore } from "../core/score.js";
 import { SONGS } from "./songs.js";
 import { CLASSICS } from "./classics.js";
+import { FULL } from "./full.js";
 
 const D = [];
 const P = (id, title, by, level, o) => D.push({ id, title, by, level, ...o });
@@ -42,7 +43,10 @@ function trip(bars) { return bars.map((b) => { const o = []; for (let i = 0; i <
 
 // Джазові «Святі»: та сама мелодія, але зі свінгом і супроводом
 const saints = D.find((d) => d.id === "saints");
-D.push(...SONGS, ...CLASSICS);
+D.push(...SONGS, ...CLASSICS, ...FULL);
+// Уривок для уроків: [повна версія, скільки перших тактів у них однакові]. У бібліотеці видно лише повну.
+const EXCERPT = { elise: ["elise-full", 9], minuet: ["minuet-full", 16], prelude: ["prelude-full", 11], greensleeves: ["greensleeves-full", 9], shchedryk: ["shchedryk-full", 8], canon: ["canon-full", 0], mountain: ["mountain-full", 0], moonlight: ["moonlight-full", 4], op49: ["op49-full", 20], entertainer: ["entertainer-full", 19], maple: ["maple-full", 0], gymno: ["gymnofull", 0] };
+for (const [id, [full, n]] of Object.entries(EXCERPT)) Object.assign(D.find((d) => d.id === id), { full, same: n });
 export const PIECES = D;
 export const byId = Object.fromEntries(D.map((d) => [d.id, d]));
 const cache = new Map();

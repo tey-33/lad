@@ -1,6 +1,7 @@
 // Єдиний потік «натиснули/відпустили» з MIDI, мікрофона, екрана та клавіатури комп'ютера.
 // Час події t: секунди аудіогодинника в момент, коли людина почула б ідеально вчасний звук.
 
+import { local } from "../core/store.js";
 import { audio, heard, note, release, snd } from "./sound.js";
 import { Detector } from "./detector.js";
 import { Gate } from "./gate.js";
@@ -37,7 +38,7 @@ export async function startMidi() {
 let pedal = false; const sustained = new Set();
 function onMidi(e) {
   const [st, a, b] = e.data, c = st & 0xf0, lag = Math.max(0, Math.min(0.2, (performance.now() - e.timeStamp) / 1000)) || 0, t = heard() - lag;
-  if (c === 0x90 && b > 0) { sustained.delete(a); input.local ? emit({ type: "on", midi: a, vel: b / 127, t, src: "midi" }) : press(a, "midi", b / 127, t); }
+  if (c === 0x90 && b > 0) { sustained.delete(a); !local.ownSound ? emit({ type: "on", midi: a, vel: b / 127, t, src: "midi" }) : press(a, "midi", b / 127, t); }
   else if (c === 0x80 || (c === 0x90 && !b)) { emit({ type: "off", midi: a, t, src: "midi" }); if (pedal) sustained.add(a); else release(`k${a}`); }
   else if (c === 0xb0 && a === 64) { pedal = b >= 64; if (!pedal) { for (const m of sustained) release(`k${m}`); sustained.clear(); } }
 }

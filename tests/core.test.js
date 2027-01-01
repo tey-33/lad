@@ -1,7 +1,7 @@
 import test from "node:test"; import assert from "node:assert/strict";
 import * as T from "../js/core/theory.js"; import { parseScore, select, fromNotes, Q } from "../js/core/score.js"; import { engrave } from "../js/core/engrave.js";
 import { judge, weakSpot, WaitMatcher } from "../js/core/evaluate.js"; import { review, isDue, pickNext, dayNum, DAY, dayKey } from "../js/core/srs.js";
-import { fresh, merge, addDay, daySum, streak, streakInfo, setSkill, nudge, SKILLS, sane } from "../js/core/state.js"; import { buildPlan, extraBlock, teacherNote, pickPiece } from "../js/core/plan.js";
+import { fresh, merge, addDay, daySum, streak, streakInfo, setSkill, nudge, SKILLS, sane } from "../js/core/state.js"; import { buildPlan, extraBlock, teacherNote, pickPiece, pieceStage } from "../js/core/plan.js";
 import { Estimator, readingItem, earItem, harmonyItem, memoryItem, seqScore, chordMatch, summary } from "../js/core/assess.js"; import { rhythmSheet, sightSheet } from "../js/core/generator.js";
 import { PIECES } from "../js/content/pieces.js"; import { LESSONS, UNITS, startUnit, JAZZ, startJazz, PATH, JAZZ_UNITS, pathUnits } from "../js/content/course.js"; import { GRADES, gradeReport, nextTech, handsLeft, techGoal } from "../js/core/grades.js"; import { keepIds, isEmpty, shrinks } from "../js/core/backup.js"; import { fromMidi, pack } from "../js/core/importers.js";
 
@@ -147,3 +147,30 @@ test("власні акорди: різний запис, помилка з но
   for (const k of KEYS12) { const F = formOf(all["tune.a"], k); assert.equal(F.segs.reduce((a, x) => a + x.d, 0), F.total); assert.ok(bandEvents(F.segs, { beats: 4, total: F.total, style: "swing", frac: 0.6, seed: 1 }).length > 20); } assert.equal(formOf(all["tune.a"], "G").src, r.src); assert.equal(tuneForm({ t: "", src: "C", key: "C", beats: 3 }).beats, 3);
 });
 test("нагадування: найближчий час, щодня", () => { const now = new Date(2027, 0, 1, 20).getTime(); assert.match(icsFor("19:30", 20, now), /DTSTART:20270102T193000\r\nDTEND:20270102T195000\r\nRRULE:FREQ=DAILY/); assert.match(googleUrl("21:00", 35, now), /20270101T210000%2F20270101T213500/); });
+
+test("частини: вкривають твір без дір, вправний гравець доходить до готового твору", async () => {
+  const { partsOf, nextTask, record, partDone, credit } = await import("../js/core/parts.js");
+  for (const d of PIECES) {
+    const s = parseScore(d), all = partsOf(s); let e = 0; for (const u of all) { assert.equal(u.from, e, d.id); e = u.to + 1; } assert.equal(e, s.bars.length, d.id); assert.ok(all.every((u) => u.R || u.L), d.id);
+    let p = {}, n = 0, prev = ""; for (; n < 400; n++) { const t = nextTask(s, p, { today: 5 }), k = JSON.stringify(t); if (t.kind === "ready") break; assert.notEqual(k, prev, `${d.id}: крок повторюється ${k}`); prev = k;
+      const bpm = Math.round(s.tempo * (t.ratio || 0.6)), whole = t.from === 0 && t.to === s.bars.length - 1, rep = { mode: t.mode, score: 0.95, bars: s.bars.map((b) => ({ bar: b.i, n: 4, bad: 0, off: 0 })) }, h = s.usesR && s.usesL ? t.hand : "both";
+      if (whole) { p[h] = 0.95; if (t.mode === "tempo") { p.tempo = Math.max(p.tempo || 0, bpm / s.tempo); if (t.hints === 0) p.solo = true; } } p = { ...p, ...record(s, p, rep, { hand: h, from: t.from, to: t.to, bpm, today: 5, kind: t.kind }) }; }
+    assert.ok(n < 400, `${d.id} не закінчується`); assert.equal(pieceStage(p), "ready", d.id);
+  }
+  const s = parseScore(P["elise-full"]), all = partsOf(s); assert.ok(all.length > all.count, "повтор теми не вчиться двічі");
+  let p = { parts: { 0: { B: 0.9, T: 0.75, d: 3 } } }; assert.equal(nextTask(s, p, { today: 4, recall: true }).kind, "recall"); assert.notEqual(nextTask(s, p, { today: 4 }).kind, "recall");
+  p = { ...p, ...record(s, p, { mode: "tempo", score: 0.4, bars: [] }, { hand: "both", from: all[0].from, to: all[0].to, bpm: 50, today: 4, kind: "recall" }) }; assert.ok(!partDone(s, p, all[0]), "забута частина повертається в роботу");
+  const c = credit(s, {}, { R: 0.9, L: 0.9, both: 0.9, tempo: 0.8 }, 9); assert.ok(c.got === 1 && c.of === all.count);
+});
+
+test("повні версії: уривки ведуть до них, у нотах немає втрат, 61 клавіша вміщає кожен твір", async () => {
+  const { fitKeys, KEYS, select } = await import("../js/core/score.js");
+  for (const d of PIECES) { if (d.full) { assert.ok(P[d.full], d.id); const a = parseScore(d), b = parseScore(P[d.full]); assert.ok(b.bars.length > a.bars.length, d.id); for (const st of a.steps) if (st.bar < d.same) for (const n of st.notes.filter((x) => x.hand === "R")) assert.ok(b.steps.some((x) => Math.abs(x.t - st.t) < 2 && x.notes.some((y) => y.midi === n.midi)), `${d.id} такт ${st.bar + 1} нота ${n.midi}`); }
+    const s = fitKeys(parseScore(d), 61); assert.ok(s.lo >= KEYS[61][0] && s.hi <= KEYS[61][1], d.id); for (const st of select(s).steps) assert.equal(new Set(st.notes.map((n) => n.midi)).size, st.notes.length); }
+});
+
+test("коротке заняття: кожен третій день у ньому є твір, в інші дні урок", () => {
+  const pieces = Object.fromEntries(PIECES.filter((p) => !p.full).map((p) => [p.id, p])), base = new Date(2027, 0, 5, 12).getTime(), L = pathUnits().flatMap((u) => u.lessons); let song = 0, les = 0;
+  for (let i = 0; i < 12; i++) { const s = fresh(), now = base + i * 864e5; s.pieces["elise-full"] = { on: true, u: 1, of: 9, got: 2, parts: { 0: { T: 0.8 } } }; for (const l of L.slice(0, 6)) s.lessons[l.id] = { done: now - 864e5, acc: 1 }; addDay(s, "d", { did: "lesson:x" }, now - 864e5); const b = buildPlan(s, { minutes: 10, lessons: L, pieces, now }).blocks; if (b.some((x) => x.kind === "piece")) song++; if (b.some((x) => x.kind === "lesson")) les++; }
+  assert.equal(song, 4); assert.equal(les, 8);
+});

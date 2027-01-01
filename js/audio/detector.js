@@ -35,6 +35,7 @@ const LO = 33, HI = 98;             // A1…D7: усе, що є в курсі, �
 const POW = 0.6;                    // стиснення: слабкі гармоніки теж важать
 
 const KEEP = 2.3, RISE = 2;
+const LOOK = [0.06, 0.13];           // коли дивимось удруге й утретє, с після першого вікна
 export class Detector {
   constructor(sr, { onNote, onOnset, onLevel } = {}) {
     this.sr = sr; this.onNote = onNote || (() => {}); this.onOnset = onOnset || (() => {}); this.onLevel = onLevel || (() => {});
@@ -43,7 +44,7 @@ export class Detector {
     this.hop = Math.round(sr * 0.01); this.w = 1024; this.small = new FFT(1024); this.winS = hann(1024);
     this.ring = new Float32Array(1 << 16); this.pos = 0; this.nextHop = this.w;
     this.prev = [0, 1, 2].map(() => new Float32Array(400)); this.floor = new Float32Array(400).fill(0.02); this.flux = []; this.noise = 1e-4; this.lastOnset = -1e9; this.pending = [];
-    this.expected = new Set(); this.sens = 1; this.lastSoft = 0; this.softHits = null; this.need = 3;
+    this.expected = new Set(); this.sens = 1; this.lastSoft = 0; this.softHits = null; this.need = 3; this.again = null; this.told = new Map();
     this.bins = Math.min(this.N / 2, Math.ceil((5200 * this.N) / sr)); this.b0 = Math.floor((50 * this.N) / sr);
     this.group(); this.bandFloor = new Float32Array(this.nb).fill(1e-3);
     this.buildTemplates();
@@ -92,6 +93,8 @@ export class Detector {
     this.pos += chunk.length;
     while (this.nextHop <= this.pos) { this.frame(this.nextHop); this.nextHop += this.hop; }
     while (this.pending.length && this.pending[0] + this.W <= this.pos) this.analyse(this.pending.shift());
+    // Пара нот рідко падає точно разом, і одна буває тихішою. Тому нечуту ноту пари шукаємо ще раз, трохи згодом
+    while (this.again && this.again.at <= this.pos) this.look(this.again);
     // М'яка атака без виразного стрибка: раз на 50 мс дивимось, чи не з'явилась саме очікувана нота
     if (this.expected.size && !this.pending.length && this.pos - this.lastSoft > this.sr * 0.05 && this.pos - this.lastOnset > this.W * 1.6) { this.lastSoft = this.pos; this.soft(); }
   }
@@ -102,7 +105,9 @@ export class Detector {
     for (let i = 0; i < this.nb; i++) V[i] = V[i] < top * 0.05 ? 0 : V[i] ** POW;
     const res = this.decide(this.solve(V)).filter((n) => n.expected && n.conf > 0.55 && this.tonal(n.midi, post) > this.need), key = res.map((n) => n.midi).join();
     if (!res.length) { this.softHits = null; return; }
-    if (this.softHits === key) { this.softHits = null; this.lastOnset = this.pos; this.onNote({ time: (now + this.W * 0.3) / this.sr - 0.05, notes: res, soft: true }); } else this.softHits = key;
+    if (this.softHits !== key) { this.softHits = key; return; }
+    const on = Math.round(now + this.W * 0.3 - this.sr * 0.05), heard = new Set(res.map((n) => n.midi)), want = [...this.expected]; this.softHits = null; this.lastOnset = this.pos; for (const m of heard) this.told.set(m, on); this.onNote({ time: on / this.sr, notes: res, soft: true });
+    if (heard.size < want.length) this.again = { on, pre, old: this.spectrum(on - this.W - Math.round(this.sr * 0.17), this.W), heard, want, k: 0, at: this.pos + Math.round(this.sr * 0.02) };
   }
 
   /** Сума перших гармонік ноти в спектрі. */
@@ -155,7 +160,44 @@ export class Detector {
       // чужа нота має справді зазвучати: довга попередня нота під клацання метронома такою не є
       const a = this.level(n.midi, pre), b = this.level(n.midi, post), c = this.level(n.midi, late) * pw;
       return n.midi < 92 && b > a * RISE && c > b * 0.4;
-    }); if (res.length) this.onNote({ time: on / this.sr, notes: res });
+    });
+    const a = this.again, same = a && on - a.on < this.sr * 0.2, heard = new Set(res.filter((n) => n.expected).map((n) => n.midi)), want = [...this.expected]; if (same) for (const m of a.heard) heard.add(m);
+    const rest = want.filter((m) => !heard.has(m)), from = same ? a : { on, pre, old: this.spectrum(on - this.W - Math.round(this.sr * 0.17), this.W) }; this.again = null;
+    if (heard.size && rest.length) {
+      const now = rest.filter((m) => this.partner(m, heard, post, from)); this.tell(now, from.on, on + this.W); for (const m of now) heard.add(m);
+      if (now.length < rest.length) this.again = { on: from.on, pre: from.pre, old: from.old, heard, want, k: 0, at: from.on + this.W + Math.round(this.sr * LOOK[0]) };
+      while (this.again && this.again.at <= this.pos - this.sr * 0.03) { this.again.k++; if (this.again.k >= LOOK.length) this.again = null; else this.again.at = from.on + this.W + Math.round(this.sr * LOOK[this.again.k]); }
+    }
+    if (res.length) { for (const n of res) this.told.set(n.midi, on); this.onNote({ time: on / this.sr, notes: res }); }
+  }
+  /** Ще один погляд на ноти, яких не почули разом із рештою акорду. */
+  look(a) {
+    this.again = null; const rest = a.want.filter((m) => !a.heard.has(m) && this.expected.has(m)); if (!rest.length) return;
+    const post = this.spectrum(a.at - this.W, this.W), got = rest.filter((m) => this.partner(m, a.heard, post, a)); for (const m of got) a.heard.add(m);
+    if (got.length < rest.length && a.k + 1 < LOOK.length) this.again = { ...a, k: a.k + 1, at: a.at + Math.round(this.sr * 0.07) };
+    this.tell(got, a.on, a.at);
+  }
+  /** Ноти, знайдені другим поглядом: у кожної свій час, бо пальці падають не разом. */
+  tell(ms, on, end) { for (const m of ms) { const t = this.when(m, on, end); this.told.set(m, t); this.onNote({ time: t / this.sr, notes: [{ midi: m, conf: 0.4, expected: true }], late: true }); } }
+  when(m, on, end) {
+    const n = Math.round(this.sr * 0.04), h = Math.round(this.sr * 0.01), from = on - Math.round(this.sr * 0.16), x = this.read(from - n, end - from + n), E = [], f0 = 440 * 2 ** ((m - 69) / 12);
+    for (let s = 0; s + n <= x.length; s += h) { let e = 0; for (const k of [1, 2, 3]) { const w = (2 * Math.PI * f0 * k) / this.sr, c = 2 * Math.cos(w); let a = 0, b = 0; for (let i = 0; i < n; i++) { const v = x[s + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n)) + c * a - b; b = a; a = v; } e += Math.sqrt(Math.max(0, a * a + b * b - c * a * b)); } E.push(e); }
+    let best = 0, at = on; for (let i = 3; i < E.length; i++) { const d = E[i] - E[i - 3]; if (d > best) { best = d; at = from + (i - 1.5) * h - n / 2; } }
+    return Math.abs(at - on) < this.sr * 0.03 ? on : Math.round(at);
+  }
+  /** Чи звучить поруч із почутими нотами ще й нота m: дивимось лише на ті її гармоніки, яких почуті ноти дати не можуть. */
+  partner(m, heard, post, { on, pre, old }) {
+    // нота, яку ще не називали, могла прозвучати трохи раніше за помічену атаку: тоді порівнюємо з давнішою тишею
+    if (on - (this.told.get(m) ?? -1e9) > this.sr * 0.6) pre = pre.map((v, i) => Math.min(v, old[i]));
+    const df = this.sr / this.N, top = Math.max(...post), part = (k, h) => { const f = h * 440 * 2 ** ((k - 69) / 12); return f * Math.sqrt(1 + 3e-4 * 2 ** ((k - 60) / 10) * h * h); }, lobe = (2 * this.sr) / this.W;
+    const busy = []; for (const k of heard) for (let h = 1; h <= 16; h++) { const f = part(k, h); if (f > 4800) break; busy.push(f); }
+    // сусідні клавіші теж мають мовчати: інакше зіграно не те
+    const own = (k) => { let up = 0, n = 0, lead = 0; for (let h = 1; h <= 6; h++) { const f = part(k, h); if (f > 4300) break; if (f < 90 || busy.some((b) => Math.abs(b - f) < Math.max(lobe * 0.9, f * 0.02))) continue;
+      const b = this.bandOf[Math.round(f / df)]; if (b < 3) continue; const v = Math.max(post[b - 1], post[b], post[b + 1] || 0), was = Math.max(pre[b - 1], pre[b], pre[b + 1] || 0), near = Array.from(post.subarray(Math.max(0, b - 12), b + 13)).sort((x, y) => x - y)[8];
+      n++; if (v > top * 0.012 && v > near * 3 && v > was * 1.5) { up++; lead += Math.log2(v / (near + 1e-9)) * (1 / h); } } return { up, n, lead }; };
+    const me = own(m);
+       if (!me.n || me.up < Math.min(2, me.n) || me.up < me.n * 0.5) return false;
+    return [-2, -1, 1, 2].every((d) => heard.has(m + d) || this.expected.has(m + d) || own(m + d).lead < me.lead * 0.8);
   }
   solve(V) {
     const K = this.T.length, a = new Float32Array(K).fill(1), R = new Float32Array(this.nb); let tot = 0; for (const v of V) tot += v; a.fill(tot / K);

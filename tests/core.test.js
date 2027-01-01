@@ -1,9 +1,9 @@
 import test from "node:test"; import assert from "node:assert/strict";
 import * as T from "../js/core/theory.js"; import { parseScore, select, fromNotes, Q } from "../js/core/score.js"; import { engrave } from "../js/core/engrave.js";
 import { judge, weakSpot, WaitMatcher } from "../js/core/evaluate.js"; import { review, isDue, pickNext, dayNum, DAY, dayKey } from "../js/core/srs.js";
-import { fresh, merge, addDay, daySum, streak, streakInfo, setSkill, nudge, SKILLS } from "../js/core/state.js"; import { buildPlan, extraBlock, teacherNote, pickPiece } from "../js/core/plan.js";
+import { fresh, merge, addDay, daySum, streak, streakInfo, setSkill, nudge, SKILLS, sane } from "../js/core/state.js"; import { buildPlan, extraBlock, teacherNote, pickPiece } from "../js/core/plan.js";
 import { Estimator, readingItem, earItem, harmonyItem, memoryItem, seqScore, chordMatch, summary } from "../js/core/assess.js"; import { rhythmSheet, sightSheet } from "../js/core/generator.js";
-import { PIECES } from "../js/content/pieces.js"; import { LESSONS, UNITS, startUnit, JAZZ, startJazz } from "../js/content/course.js"; import { fromMidi, pack } from "../js/core/importers.js";
+import { PIECES } from "../js/content/pieces.js"; import { LESSONS, UNITS, startUnit, JAZZ, startJazz, PATH, JAZZ_UNITS, pathUnits } from "../js/content/course.js"; import { GRADES, gradeReport, nextTech, handsLeft, techGoal } from "../js/core/grades.js"; import { keepIds, isEmpty, shrinks } from "../js/core/backup.js"; import { fromMidi, pack } from "../js/core/importers.js";
 
 const P = Object.fromEntries(PIECES.map((p) => [p.id, p])), LV = [1, 2, 3, 4, 5, 6, 7, 8], perfect = (sel, bpm, f = (x) => x) => sel.steps.flatMap((s) => s.notes.map((n) => f({ midi: n.midi, t: ((s.t - sel.t0) / Q) * (60 / bpm) })));
 test("теорія: висоти, назви, тональності", () => { assert.equal(T.midi("C4"), 60); assert.equal(T.midi("Bb3"), 58); assert.ok(Math.abs(T.freq(69) - 440) < 1e-9); for (let m = 21; m <= 108; m++) for (const f of [-5, 0, 5]) assert.equal(T.spell(m, f).midi, m); assert.deepEqual(T.chord(60, "maj", 1), [64, 67, 72]); assert.equal(T.noteName(60, "ua"), "до"); });
@@ -33,9 +33,44 @@ test("свінг: повільно довший, швидко рівніший, 
 test("соло: влучне краще за випадкове, паузи помітні, тиша не ламає розбору", () => { const F = formOf("two5", "C", 2), good = F.segs.flatMap((s) => [s.ch.third, s.ch.pcs[2], s.ch.seventh ?? s.ch.pcs[0]].map((p, i) => ({ midi: 60 + p, b: s.b + [0, 1, 2][i] }))), bad = good.map((n) => ({ ...n, midi: n.midi + 1 })), o = { beats: 4, total: F.total }; const a = analyzeSolo(good, F.segs, o), b = analyzeSolo(bad, F.segs, o); assert.ok(a.score > b.score + 0.2 && a.target > 0.9); assert.equal(analyzeSolo([], F.segs, o).n, 0); assert.ok(b.tips.length); });
 test("акомпанемент: терція й септима зараховуються, чужі ноти ні", () => { const F = formOf("cblues", "F", 1), ok = F.segs.flatMap((s) => guides(s.ch).map((m) => ({ midi: m, b: s.b }))); assert.equal(analyzeComp(ok, F.segs).score, 1); assert.ok(analyzeComp(ok.map((n) => ({ ...n, midi: n.midi + 1 })), F.segs).score < 0.2); assert.equal(analyzeComp([], F.segs).score, 0); assert.ok(voicing(parseChord("G13")).length === 4); });
 test("перекличка: точна відповідь, інша октава, тиша", () => { for (const l of [1, 2, 3, 4, 5]) for (let i = 0; i < lickCount(l); i++) { const w = lick(l, i, { key: "Bb" }).notes; assert.equal(judgeTrade(w, w).score, 1); assert.equal(judgeTrade(w, w.map((n) => ({ ...n, midi: n.midi - 12 }))).score, 1); assert.equal(judgeTrade(w, []).score, 0); assert.ok(judgeTrade(w, w.map((n) => ({ ...n, midi: n.midi + 1 }))).score < 0.75); } });
-test("гами: обидві руки грають те саме через октаву, пальці на місці", () => { for (const [k, T] of Object.entries(TECH)) for (const key of T.keys) { const s = techScore(k, key, "both"); assert.ok(s.steps.length > 3); if (["blues", "two5"].includes(k)) continue; for (const st of s.steps) { assert.equal(st.notes.length, 2, `${k} ${key}`); const [a, b] = st.notes.map((n) => n.midi).sort((x, y) => x - y); assert.equal(b - a, 12); assert.ok(st.notes.every((n) => n.finger >= 1 && n.finger <= 5)); } } });
+test("гами: обидві руки грають те саме через октаву, пальці на місці", () => { for (const [k, T] of Object.entries(TECH)) for (const key of T.keys) { const s = techScore(k, key, "both"); assert.ok(s.steps.length > 3); if (["blues", "two5"].includes(k)) continue; if (k.startsWith("contra")) { const n = s.steps.map((x) => ["R", "L"].map((h) => x.notes.find((y) => y.hand === h).midi)); if (k === "contra") assert.ok(n.every(([a, b]) => a + b !== undefined && a > b)); assert.deepEqual([n[0][0] - n[0][1], n[7][0] - n[7][1]], [12, 36]); continue; } const blk = (m) => [1, 3, 6, 8, 10].includes(m % 12); if (!s.steps.every((x) => x.notes.every((y) => blk(y.midi)))) assert.ok(s.steps.every((x) => x.notes.every((y) => y.finger !== 1 || !blk(y.midi))), `великий палець на чорній: ${k} ${key}`); for (const st of s.steps) { assert.equal(st.notes.length, 2, `${k} ${key}`); const [a, b] = st.notes.map((n) => n.midi).sort((x, y) => x - y); assert.equal(b - a, 12); assert.ok(st.notes.every((n) => n.finger >= 1 && n.finger <= 5)); } } });
 test("джазові завдання: правильна відповідь є серед варіантів", () => { const r = RNG(5); for (let i = 0; i < 400; i++) { const L = 1 + (i % 8); for (const it of [symbolItem(L, r), jazzEarItem(L, r), jazzItem(L, r)]) { assert.ok(it.q); if (it.opts) { assert.ok(it.right >= 0 && it.right < it.opts.length); assert.equal(new Set(it.opts).size, it.opts.length, it.opts.join()); } else assert.ok(it.answer.length >= 3); } } });
-test("план із метою «джаз»: один джазовий блок, у короткому дні чергуються", () => { const s = fresh(), pieces = Object.fromEntries(PIECES.map((p) => [p.id, p])), day = 864e5, base = Date.UTC(2027, 0, 5, 12), mk = (o) => buildPlan(s, { lessons: LESSONS, jazz: JAZZ, goal: "jazz", pieces, now: base, ...o }); for (const minutes of [20, 35]) for (const away of [false, true]) { const p = mk({ minutes, away }); assert.equal(p.blocks.filter((b) => b.jazz).length, 1); assert.ok(p.blocks.some((b) => b.kind === "lesson" && !b.jazz)); assert.ok(p.minutes <= minutes + 8, `${minutes} ${p.minutes}`); } const a = mk({ minutes: 10 }).blocks.some((b) => b.jazz), b = mk({ minutes: 10, now: base + day }).blocks.some((x) => x.jazz); assert.notEqual(a, b); assert.ok(!buildPlan(s, { lessons: LESSONS, jazz: JAZZ, pieces, now: base }).blocks.some((x) => x.jazz)); assert.equal(startJazz(0).id, "j1"); });
+test("один шлях: усі розділи по разу, складність не стрибає назад, основи й джаз чергуються", () => {
+  assert.equal(PATH.length, UNITS.length + JAZZ_UNITS.length); assert.equal(new Set(PATH).size, PATH.length); for (const l of [UNITS, PATH.filter((u) => u.jazz)]) l.forEach((u, i) => assert.ok(!i || u.level >= l[i - 1].level, u.id));
+  assert.deepEqual(PATH.filter((u) => u.jazz).map((u) => u.id), JAZZ_UNITS.map((u) => u.id)); assert.ok(PATH.every((u, i) => !u.jazz || !PATH[i + 1]?.jazz), "два джазові розділи поспіль"); assert.ok(PATH.every((u, i) => !i || u.grade >= PATH[i - 1].grade));
+  assert.deepEqual(pathUnits(), PATH); assert.ok(pathUnits({ goal: "classic" }).every((u) => !u.jazz));
+  const late = pathUnits({ start: "u9", startJazz: "j1" }).map((u) => u.id); assert.deepEqual(late.slice(0, 5), ["j1", "u9", "j2", "u13", "j3"]); assert.equal(late.length, 9 + UNITS.length - UNITS.findIndex((u) => u.id === "u9"));
+  assert.deepEqual(pathUnits({ start: "j5", startJazz: "j5" }), PATH.slice(PATH.findIndex((u) => u.id === "j5"))); assert.equal(pathUnits({ start: "u1", startJazz: "j4" }).filter((u) => u.jazz)[0].id, "j4");
+});
+test("план одним шляхом: один новий урок, джазова вправа поруч з основами, гама через день", () => {
+  const s = fresh(), pieces = Object.fromEntries(PIECES.map((p) => [p.id, p])), day = 864e5, base = new Date(2027, 0, 5, 12).getTime(), L = pathUnits().flatMap((u) => u.lessons), tech = { cfg: { kind: "scale", key: "C", hand: "both" }, title: "Гама", why: "Так." }, mk = (o) => buildPlan(s, { lessons: L, goal: "jazz", pieces, now: base, ...o });
+  assert.equal(mk({}).blocks.filter((b) => b.jazz).length, 0, "до першого джазового уроку джазових вправ немає");
+  L.slice(0, 8).forEach((l) => { s.lessons[l.id] = { done: base - 2 * day, n: 1, acc: 1, u: 1 }; }); addDay(s, "d", { did: "x" }, base - day); addDay(s, "d", { did: "x" }, base - 2 * day);
+  for (const now of [base, base + day]) for (const away of [false, true]) { const p = mk({ minutes: 20, away, tech, now: now }), n = p.blocks.filter((b) => b.kind === "lesson"); assert.equal(n.length, 1); assert.equal(n[0].lesson, L[8].id); assert.ok(p.blocks.some((b) => b.jazz) || p.blocks.some((b) => b.kind === "tech")); if (away) assert.ok(!p.blocks.some((b) => b.kind === "tech")); assert.ok(p.minutes <= 28); }
+  assert.notEqual(mk({ tech }).blocks.some((b) => b.kind === "tech"), mk({ tech, now: base + day }).blocks.some((b) => b.kind === "tech"));
+  const big = mk({ minutes: 35, tech }); assert.equal(big.blocks.filter((b) => b.kind === "lesson").length, 2); assert.ok(big.blocks.some((b) => b.kind === "tech") && big.blocks.some((b) => b.jazz && b.kind !== "lesson"));
+  assert.equal(mk({ minutes: 10, tech }).blocks.filter((b) => b.kind === "lesson").length, 1); assert.ok(!buildPlan(s, { lessons: LESSONS, pieces, now: base }).blocks.some((x) => x.jazz)); assert.equal(startJazz(0).id, "j1");
+});
+test("грейди: кожна гама з переліку є, порожній стан нічого не зараховує, виконане зараховується", () => {
+  const pieces = Object.fromEntries(PIECES.map((p) => [p.id, { ...p, tag: p.jazz ? "jazz" : "x" }]));
+  GRADES.forEach((G, g) => {
+    for (const t of G.tech) assert.ok(TECH[t.kind]?.keys.includes(t.key), `${g} ${t.kind} ${t.key}`);
+    for (const goal of ["jazz", "classic"]) {
+      const s = fresh(), lessons = PATH.filter((u) => u.grade === g && (goal === "jazz" || !u.jazz)).flatMap((u) => u.lessons); let r = gradeReport(s, g, { lessons, pieces, goal }); assert.equal(r.ok, 0); assert.ok(r.rows.every((x) => x.level || Number.isInteger(x.have)));
+      for (const l of lessons) s.lessons[l.id] = { done: 1 }; for (const k of ["reading", "rhythm", "ear", "jazz"]) setSkill(s, k, 7.5); for (const id of Object.keys(pieces)) s.pieces[id] = { on: true, both: 1, tempo: 1, solo: true };
+      let n = 0; for (; n < 200; n++) { const t = nextTech(s, g, { goal, day: n }); if (t.grade !== g || !handsLeft(s, t.hand === "both" ? { ...t, sep: false } : { ...t, sep: true }).length) break; assert.ok(goal === "jazz" || t.kind !== "blues"); s.prefs[`tech.${t.kind}.${t.key}.${t.hand}`] = { v: t.bpm }; }
+      r = gradeReport(s, g, { lessons, pieces, goal }); assert.ok(r.done, `${g} ${goal} ${JSON.stringify(r.rows.filter((x) => !x.ok))}`);
+    }
+  });
+  const s = fresh(); s.prefs["tech.scale.G.both"] = { v: 60 }; assert.ok(!handsLeft(s, { kind: "scale", key: "G", sep: true, bpm: 60 }).length, "обома руками зараховується за кожну"); assert.deepEqual(techGoal(s, "scale", "G", "both"), { grade: 2, bpm: 66 });
+  const c = fresh(); ["minuet", "elise", "innocence"].forEach((id) => { c.pieces[id] = { on: true, both: 1, tempo: 1, solo: true }; }); assert.equal(gradeReport(c, 2, { pieces, goal: "jazz" }).rows.find((x) => x.id === "pieces").ok, false); assert.equal(gradeReport(c, 2, { pieces, goal: "classic" }).rows.find((x) => x.id === "pieces").ok, true);
+});
+test("копії: що лишається, порожнє не бережемо, зіпсований стан не приймаємо", () => {
+  const now = new Date(2027, 5, 15, 9).getTime(), list = Array.from({ length: 400 }, (_, i) => ({ id: `d${i}`, at: now - i * 864e5, why: "day" })), ev = Array.from({ length: 20 }, (_, i) => ({ id: `e${i}`, at: now - i * 1e3, why: "swap" })), k = keepIds([...list, ...ev]);
+  for (let i = 0; i < 7; i++) assert.ok(k.has(`d${i}`)); assert.equal([...k].filter((x) => x[0] === "e").length, 8); const days = [...k].filter((x) => x[0] === "d"); assert.ok(days.length <= 27 && days.length >= 20, String(days.length)); assert.ok(days.some((x) => +x.slice(1) > 300), "є копія майже річної давнини"); assert.deepEqual(keepIds(list.filter((x) => k.has(x.id))).size, days.length, "повторне прибирання нічого не губить");
+  const s = fresh(); assert.ok(isEmpty(s)); s.prefs.goal = { v: "jazz", u: 1 }; assert.ok(isEmpty(s)); const full = fresh(); full.lessons["u1.1"] = { done: 1, u: 1 }; addDay(full, "d", { did: "x" }); assert.ok(!isEmpty(full)); assert.ok(shrinks(full, s) && !shrinks(s, full) && !shrinks(full, full));
+  assert.ok(sane(full) && sane(JSON.parse(JSON.stringify(s)))); for (const bad of [null, [], "x", {}, { v: 1, lessons: [] }, { v: 1, skills: { a: 5 } }, { v: 1, days: { x: { d: 3 } } }, { v: 1, epoch: 9e15 }, { v: 1, epoch: "1" + "0".repeat(20) }]) assert.ok(!sane(bad), JSON.stringify(bad));
+});
 test("стрік: найдовший, запасний день, два пропуски ламають", () => {
   const now = new Date(2027, 0, 20, 23, 30).getTime(), mk = (ds, p = { sec: 90, did: "ear" }) => { const s = fresh(); for (const i of ds) addDay(s, "d", p, now - i * DAY); return streakInfo(s, now); };
   assert.deepEqual(mk([0, 1, 2]), { n: 3, best: 3, today: true, rest: true, mark: true });
@@ -44,12 +79,12 @@ test("стрік: найдовший, запасний день, два проп
   assert.equal(mk([1, 3, 5]).n, 1, "другий пропуск за тиждень"); assert.equal(mk([2, 3]).n, 2, "учорашній пропуск прощено"); assert.equal(mk([0], { sec: 90 }).n, 0, "хвилина без завдання не рахується"); assert.equal(mk([]).n, 0);
 });
 test("учитель: два місяці занять без порожніх днів, нові твори задає сам, важке повертає", () => {
-  const all = [...LESSONS, ...JAZZ], pieces = Object.fromEntries(PIECES.map((p) => [p.id, { ...p, tag: p.jazz ? "jazz" : "x" }]));
+  const all = pathUnits().flatMap((u) => u.lessons), tech = { cfg: {}, title: "Гама", why: "Так." }, pieces = Object.fromEntries(PIECES.map((p) => [p.id, { ...p, tag: p.jazz ? "jazz" : "x" }]));
   for (const minutes of [10, 20, 35]) for (const away of [false, true]) {
     const s = fresh(), kinds = new Set(), given = []; let now = new Date(2027, 0, 4, 18).getTime(), reviews = 0;
     for (let d = 0; d < 60; d++, now += DAY) {
       if (d === 30) now += 5 * DAY;
-      const o = { minutes, away, lessons: LESSONS, jazz: JAZZ, goal: "jazz", pieces, test: d === 0, now }, p = buildPlan(s, o);
+      const o = { minutes, away, lessons: all, goal: "jazz", tech: d > 12 ? tech : null, pieces, test: d === 0, now }, p = buildPlan(s, o);
       assert.ok(p.blocks.length >= 2, `день ${d}: ${p.blocks.length}`); assert.ok(p.minutes <= minutes + 10, `день ${d}: ${p.minutes} з ${minutes}`); assert.equal(new Set(p.blocks.map((b) => b.id)).size, p.blocks.length);
       const t = teacherNote(s, p.blocks, now); assert.ok(t.length > 10 && !/undefined|null|NaN/.test(t), t); if (d === 30) assert.equal(p.blocks.find((b) => b.review)?.review, "gap");
       for (const b of p.blocks) {
@@ -64,4 +99,10 @@ test("учитель: два місяці занять без порожніх �
   }
   assert.equal(pickPiece(fresh(), pieces, "jazz"), null);
   const r = fresh(); setSkill(r, "reading", 4.3, 1, { m: 1 }); setSkill(r, "rhythm", 0.4, 1, { m: 1 }); setSkill(r, "memory", 0.5, 1, { m: 1 }); assert.ok(pieces[pickPiece(r, pieces, "classic")].level <= 2, "лише читання не робить твір легким");
+});
+test("гами записано правильно: кожен ступінь на своїй лінійці", () => {
+  const row = (k, key, h, n) => techScore(k, key, h).hands[h].filter((e) => !e.rest).slice(0, n).map((e) => e.notes[0]), nm = (n) => T.STEPS[n.step] + ({ 1: "#", 2: "x", "-1": "b" }[n.alter] || "");
+  for (const kind of ["scale", "scale1", "minor", "minor1", "contra", "contram"]) for (const key of TECH[kind].keys) { const ns = row(kind, key, "R", 8); ns.forEach((n, i) => { if (i) assert.equal((n.step - ns[i - 1].step + 7) % 7, 1, `${kind} ${key}: ${ns.map(nm).join(" ")}`); assert.equal(T.pitch(n.step, n.alter, n.oct).midi, n.midi); }); }
+  for (const kind of ["arp", "arpm"]) for (const key of TECH[kind].keys) { const ns = row(kind, key, "L", 3); assert.deepEqual([(ns[1].step - ns[0].step + 7) % 7, (ns[2].step - ns[1].step + 7) % 7], [2, 2], `${kind} ${key}: ${ns.map(nm).join(" ")}`); }
+  assert.equal(row("minor", "C#", "R", 8).map(nm).join(" "), "C# D# E F# G# A B# C#"); assert.equal(row("minor", "G#", "R", 8).map(nm).join(" "), "G# A# B C# D# E Fx G#"); assert.equal(row("scale", "Gb", "R", 8).map(nm).join(" "), "Gb Ab Bb Cb Db Eb F Gb");
 });

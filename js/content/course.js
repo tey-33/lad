@@ -121,6 +121,11 @@ unit("u5", "Читати рухом", 3, "Інтервали: бачити ві�
     say("Правила читання з листа", "Пів хвилини подивись: ключі, розмір, найдрібніша тривалість, стрибки. Обери темп, у якому зіграєш найважчий такт. І не зупиняйся: пропущена нота краща за зламаний ритм."),
     { t: "sight", h: "Перший аркуш", level: 2 }, { t: "sight", h: "Другий аркуш", level: 2 }, { t: "sight", h: "Трохи складніше", level: 3 },
   ] },
+  { title: "Перша гама", steps: [
+    say("Вісім нот, п'ять пальців", "До «мі» граєш третім пальцем, а далі великий палець проходить під долонею й бере «фа». Кисть веде руку вбік, лікоть спокійний.", { keys: [60, 62, 64, 65, 67, 69, 71, 72], fing: [1, 2, 3, 1, 2, 3, 4, 5] }),
+    play("До мажор, права рука", { tech: ["scale1", "C", "R"] }), say("Ліва рука робить навпаки", "Угору ліва починає мізинцем. Коли великий палець узяв «соль», третій перекидається над ним на «ля».", { keys: [48, 50, 52, 53, 55, 57, 59, 60], fing: [5, 4, 3, 2, 1, 3, 2, 1] }),
+    play("До мажор, ліва рука", { tech: ["scale1", "C", "L"] }), tempo("Рівно, права рука", { tech: ["scale1", "C", "R"] }, 54, { hints: 1 }),
+  ] },
 ]);
 
 unit("u6", "Акорди", 4, "Тризвуки, супровід, перші пісні з гармонією.", [
@@ -284,12 +289,27 @@ unit("u15", "Романтики", 7, "Чайковський, Шопен, Бур
   ] },
 ]);
 
-/** Основи впорядковано за складністю; джаз іде окремою доріжкою. */
-export const UNITS = [...U].sort((a, b) => a.level - b.level);
+/**
+ * Один шлях. Основи й джаз чергуються, етапи приблизно відповідають грейдам ABRSM: 0 підготовчий, далі 1–5.
+ * Порядок має лишатися таким, щоб кожен розділ спирався лише на попередні.
+ */
+export const STAGES = ["u1 j1 u2 u3 u4 j2 u5", "u6 j3 u11 u7 j4", "u12 j5 u9 j6 u13", "u8 j7 u10", "u14 j8", "u15 j9"].map((x, grade) => ({ grade, units: x.split(" ").map((id) => [...U, ...JAZZ_UNITS].find((u) => u.id === id)) }));
+for (const st of STAGES) for (const u of st.units) { u.grade = st.grade; for (const l of u.lessons) l.grade = st.grade; }
+export const PATH = STAGES.flatMap((st) => st.units);
+export const UNITS = PATH.filter((u) => !u.jazz);
 export { JAZZ_UNITS };
 export const LESSONS = UNITS.flatMap((u) => u.lessons);
 export const JAZZ = JAZZ_UNITS.flatMap((u) => u.lessons);
 export const lessonById = Object.fromEntries([...LESSONS, ...JAZZ].map((l) => [l.id, l]));
 /** Звідки почати після діагностики. */
-export const startUnit = (level) => [...U].sort((a, b) => a.level - b.level).find((u) => u.level >= Math.floor(level + 0.3)) || UNITS[UNITS.length - 1];
+export const startUnit = (level) => UNITS.find((u) => u.level >= Math.floor(level + 0.3)) || UNITS[UNITS.length - 1];
 export const startJazz = (level) => [...JAZZ_UNITS].reverse().find((u) => u.level <= Math.max(1, level + 0.3)) || JAZZ_UNITS[0];
+/**
+ * Розділи, які веде план. start і startJazz: звідки почати основи й джаз (будь-який розділ шляху).
+ * Якщо основи вже далеко, а джаз лише починається, пропущені джазові розділи чергуються з основами один через один.
+ */
+export function pathUnits({ start = null, startJazz = null, goal = "jazz" } = {}) {
+  const at = (u) => PATH.indexOf(u), pos = (id) => Math.max(0, PATH.findIndex((u) => u.id === id)), p0 = pos(start), b = PATH.filter((u) => !u.jazz && at(u) >= p0), j = goal === "jazz" ? PATH.filter((u) => u.jazz && at(u) >= pos(startJazz)) : [], out = [];
+  while (b.length || j.length) { const late = j.length && at(j[0]) < p0; out.push(!j.length ? b.shift() : !b.length ? j.shift() : late ? (out.at(-1)?.jazz ? b : j).shift() : (at(b[0]) < at(j[0]) ? b : j).shift()); }
+  return out;
+}

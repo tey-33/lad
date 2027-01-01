@@ -4,7 +4,10 @@ import { S, save, local, saveLocal } from "../core/store.js";
 import { buildPlan, extraBlock } from "../core/plan.js";
 import { daySum, streakInfo, nextMark, SKILLS } from "../core/state.js";
 import { dayKey, DAY } from "../core/srs.js";
-import { UNITS, LESSONS, JAZZ_UNITS, lessonById } from "../content/course.js";
+import { JAZZ, lessonById } from "../content/course.js";
+import { GRADES } from "../core/grades.js";
+import { goalOf, pathLessons, techNow } from "./path.js";
+import { techTitle, HANDS } from "./jazz.js";
 import { pieceMap } from "./repo.js";
 import { hasPiano } from "../audio/input.js";
 import { stage, sourceDialog } from "./stage.js";
@@ -14,20 +17,19 @@ import { openDrill } from "./drills.js";
 import { openAssessment } from "./assessment.js";
 
 const pref = (k, d) => S.prefs[k]?.v ?? d;
-export const goalOf = () => pref("goal", "jazz");
+export { goalOf };
 export const measured = () => SKILLS.some((k) => S.skills[k]?.m);
 const home = () => { if (location.hash === "#/") dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = "#/"; };
 
-/** Порядок уроків: з розділу, який відповідає рівню; раніші доступні, але план їх не нав'язує. */
-function lessonPath() { const st = pref("start", null); if (!st) return LESSONS; const i = Math.max(0, UNITS.findIndex((u) => u.id === st)); return UNITS.slice(i).flatMap((u) => u.lessons); }
-function jazzPath() { const i = Math.max(0, JAZZ_UNITS.findIndex((u) => u.id === pref("startJazz", null))); return JAZZ_UNITS.slice(i).flatMap((u) => u.lessons); }
-const opts = () => ({ minutes: pref("minutes", 20), away: local.away ?? false, lessons: lessonPath(), jazz: jazzPath(), goal: goalOf(), pieces: pieceMap() });
+/** Гама з переліку поточного грейду. */
+const tech = () => { const t = techNow(); return t && { cfg: { kind: t.kind, key: t.key, hand: t.hand }, title: techTitle(t.kind, t.key), why: `${HANDS[t.hand]}. ${GRADES[t.grade].name} просить темп ${t.bpm}.` }; };
+function opts() { const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), away: local.away ?? false, lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), pieces: pieceMap() }; }
 
 /* План складається раз на день і зберігається: завдання не міняються під час заняття, телефон і комп'ютер бачать той самий список. */
 const slot = () => `plan.${local.away ? "a" : "p"}`;
 const keep = (v) => { S.prefs[slot()] = { v, u: Date.now() }; save(true); };
 export function planToday() {
-  const o = opts(), day = dayKey(), did = new Set(daySum(S, day).did), sig = [o.minutes, o.goal, pref("start", ""), pref("startJazz", ""), measured()].join("|"); let v = S.prefs[slot()]?.v;
+  const o = opts(), day = dayKey(), did = new Set(daySum(S, day).did), sig = ["шлях", o.minutes, o.goal, pref("start", ""), pref("startJazz", ""), measured()].join("|"); let v = S.prefs[slot()]?.v;
   if (!v || v.day !== day || v.sig !== sig) {
     const test = did.has("test") || (!measured() && Object.values(S.lessons).filter((l) => l.done).length <= 2);
     v = { day, sig, blocks: buildPlan(S, { ...o, test }).blocks.map(({ done, ...b }) => b), skip: v?.day === day ? v.skip : [] }; keep(v);
@@ -47,7 +49,7 @@ export function launch(b) {
   const go = () => {
     if (b.kind === "test") return openAssessment(exit, { plan: true }); if (b.kind === "lesson") return openLesson(b.lesson, exit);
     if (b.kind === "piece") return openPiece(b.piece, { exit, plan: b.min }); if (b.kind === "cold") return openPiece(b.piece, { cold: true, exit });
-    openDrill(b.kind, b.kind === "mental" && b.piece ? { piece: b.piece } : { n: b.kind === "sight" ? 2 : undefined }, exit);
+    openDrill(b.kind, b.kind === "tech" ? b.tech : b.kind === "mental" && b.piece ? { piece: b.piece } : { n: b.kind === "sight" ? 2 : undefined }, exit);
   };
   if (need && !local.asked) { local.asked = true; saveLocal(); return sourceDialog(go); } go();
 }

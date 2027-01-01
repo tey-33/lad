@@ -3,7 +3,7 @@
 import { parseChanges, barsOf, moveChords, semisTo, guides } from "./jazz.js";
 import { parseScore, fromNotes } from "./score.js";
 import { seqScore } from "./assess.js";
-import { mod, parseKey, SCALES, spell, STEPS } from "./theory.js";
+import { mod, parseKey, SCALES, spell, pitch, STEPS } from "./theory.js";
 
 /** Усі форми записано від «до»; решту тональностей переносить formOf. */
 export const FORMS = {
@@ -53,13 +53,23 @@ export function judgeTrade(want, got) {
 const F2 = (s) => s.split("").map(Number);
 const RH = { C: "123123412312345", G: "123123412312345", D: "123123412312345", A: "123123412312345", E: "123123412312345", B: "123123412312345", F: "123412312341234", Bb: "212312341231234", Eb: "312341231234123", Ab: "341231234123123", Db: "231234123123412", Gb: "234123123412312" };
 const LH = { C: "543213214321321", G: "543213214321321", D: "543213214321321", A: "543213214321321", E: "543213214321321", B: "432143213214321", F: "543213214321321", Bb: "321432132143213", Eb: "321432132143213", Ab: "321432132143213", Db: "321432132143213", Gb: "432132143213214" };
-const RM = { A: RH.C, E: RH.C, D: RH.C, G: RH.C, C: RH.C, F: RH.F, B: RH.C }, LM = { A: LH.C, E: LH.C, D: LH.C, G: LH.C, C: LH.C, F: LH.C, B: LH.B };
+const RM = { A: RH.C, E: RH.C, D: RH.C, G: RH.C, C: RH.C, F: RH.F, B: RH.C, "F#": RH.Ab, "C#": RH.Ab, "G#": RH.Ab, Eb: RH.Eb, Bb: RH.Bb }, LM = { A: LH.C, E: LH.C, D: LH.C, G: LH.C, C: LH.C, F: LH.C, B: LH.B, "F#": LH.Gb, "C#": LH.Db, "G#": LH.Db, Eb: "214321321432132", Bb: "213214321321432" };
+/** Арпеджіо на дві октави: [права, ліва]. Перший палець не стає на чорну, крім акордів із самих чорних клавіш. */
+const AW = ["1231235", "5421421"], A3 = ["1231235", "5321321"], AB = ["2124124", "2142142"];
+const ARP = { C: AW, F: AW, G: AW, D: A3, A: A3, E: A3, B: A3, Bb: ["2124124", "3213213"], Eb: AB, Ab: AB, Db: AB, Gb: A3 }, ARM = { A: AW, D: AW, E: AW, G: AW, C: AW, B: AW, F: AW, "F#": AB, "C#": AB, "G#": AB, Eb: AW, Bb: ["2312312", "3213213"] };
+/** Розбіжні гами на октаву: [права вгору, ліва вниз]. */
+const CON = { C: ["12312345", "12312345"], E: ["12312345", "12312345"], Eb: ["31234123", "31234123"], Db: ["23123412", "31234123"] }, CONM = { C: CON.C, "C#": ["34123123", "31234123"] };
 export const TECH = {
   scale: { t: "Мажорна гама", keys: ["C", "G", "F", "D", "Bb", "A", "Eb", "E", "Ab", "B", "Db", "Gb"], lvl: 4 },
-  minor: { t: "Гармонічний мінор", keys: ["A", "E", "D", "G", "C", "B", "F"], lvl: 5 },
-  arp: { t: "Арпеджіо", keys: ["C", "F", "G", "D", "A", "E"], lvl: 5 },
+  scale1: { t: "Мажорна гама, одна октава", keys: ["C", "G"], lvl: 3 },
+  minor: { t: "Гармонічний мінор", keys: ["A", "E", "D", "G", "C", "B", "F", "F#", "C#", "G#", "Eb", "Bb"], lvl: 5, minor: true },
+  minor1: { t: "Гармонічний мінор, одна октава", keys: ["D", "A"], lvl: 3, minor: true },
+  contra: { t: "Розбіжна мажорна гама", keys: ["C", "E", "Eb", "Db"], lvl: 4 },
+  contram: { t: "Розбіжний гармонічний мінор", keys: ["C", "C#"], lvl: 6, minor: true },
+  arp: { t: "Мажорне арпеджіо", keys: ["C", "F", "G", "D", "A", "E", "Bb", "Eb", "B", "Ab", "Db", "Gb"], lvl: 5 },
+  arpm: { t: "Мінорне арпеджіо", keys: ["A", "E", "D", "G", "C", "B", "F", "F#", "C#", "G#", "Eb", "Bb"], lvl: 5, minor: true },
   hanon: { t: "Ганон, вправа 1", keys: ["C"], lvl: 4 },
-  chrom: { t: "Хроматична гама", keys: ["C"], lvl: 5 },
+  chrom: { t: "Хроматична гама", keys: ["C", "D", "Gb"], lvl: 5 },
   blues: { t: "Блюзова гама, свінг", keys: ["C", "F", "G", "Bb", "D"], lvl: 3, jazz: true },
   two5: { t: "Два, п'ять, один: терції й септими", keys: ["C", "F", "Bb", "Eb", "Ab", "G", "D", "A"], lvl: 5, jazz: true },
 };
@@ -70,15 +80,20 @@ const hold = (ns) => { const e = ns[ns.length - 1], z = Math.ceil((e.t + 1) / 19
 const cache = new Map();
 export function techScore(kind, key = "C", hand = "both", bpm = 60) {
   const id = `${kind}.${key}.${hand}.${kind === "blues" ? bpm : 0}`; if (cache.has(id)) return cache.get(id);
-  const T = TECH[kind], root = 60 + mod(semisTo(key), 12), r = root > 65 ? root - 12 : root, rh = [], lh = [], meta = { id, title: `${T.t}`, time: "4/4", tempo: 80, key };
+  const T = TECH[kind], root = 60 + mod(semisTo(T.minor ? `${key}m` : key), 12), r = root > 65 ? root - 12 : root, rh = [], lh = [], meta = { id, title: `${T.t}`, time: "4/4", tempo: 80, key };
   const both = (iv, fr, fl, d) => { rh.push(...hold(line(upDown(iv.map((x) => r + x)), upDown(fr), "R", d))); lh.push(...hold(line(upDown(iv.map((x) => r - 12 + x)), upDown(fl), "L", d))); }, two = (sc) => [...sc.slice(0, 7), ...sc.map((x) => x + 12)];
   if (kind === "scale") both(two(SCALES.major), F2(RH[key]), F2(LH[key]));
   else if (kind === "minor") { meta.key = `${key}m`; both(two(SCALES.harmonic), F2(RM[key]), F2(LM[key])); }
-  else if (kind === "arp") { const w = "CFG".includes(key); both([0, 4, 7, 12, 16, 19, 24], F2("1231235"), F2(w ? "5421421" : "5321321"), 240); }
-  else if (kind === "chrom") both(SCALES.major.slice(0, 1).concat(Array.from({ length: 12 }, (_, i) => i + 1)), F2("1313123131312"), F2("1313213131321"));
+  else if (kind === "scale1") both(SCALES.major.concat(12).slice(0, 8), F2("12312345"), F2("54321321"));
+  else if (kind === "minor1") { meta.key = `${key}m`; both(SCALES.harmonic.concat(12).slice(0, 8), F2("12312345"), F2("54321321")); }
+  else if (kind === "contra" || kind === "contram") { const m = kind === "contram", sc = (m ? SCALES.harmonic : SCALES.major).slice(0, 7).concat(12), [fr, fl] = (m ? CONM : CON)[key]; if (m) meta.key = `${key}m`; rh.push(...hold(line(upDown(sc.map((x) => r + x)), upDown(F2(fr)), "R"))); lh.push(...hold(line(upDown([...sc].reverse().map((x) => r - 24 + x)), upDown(F2(fl)), "L"))); }
+  else if (kind === "arp" || kind === "arpm") { const m = kind === "arpm", [fr, fl] = (m ? ARM : ARP)[key], t = m ? 3 : 4; if (m) meta.key = `${key}m`; both([0, t, 7, 12, 12 + t, 19, 24], F2(fr), F2(fl), 240); }
+  else if (kind === "chrom") { meta.key = "C"; const n = key === "Gb" ? 25 : 13, iv = Array.from({ length: n }, (_, i) => i), f = (two) => iv.map((i) => { const p = mod(r + i, 12); return [1, 3, 6, 8, 10].includes(p) ? 3 : two.includes(p) && i ? 2 : 1; }); both(iv, f([0, 5]), f([4, 11])); }
   else if (kind === "hanon") { const w = [0, 2, 4, 5, 7, 9, 11], at = (i) => 60 + 12 * Math.floor(i / 7) + w[mod(i, 7)], up = [0, 2, 3, 4, 5, 4, 3, 2], dn = [0, -2, -3, -4, -5, -4, -3, -2], ms = [], fr = [], fl = []; for (let i = 0; i < 6; i++) { ms.push(...up.map((x) => at(i + x))); fr.push(1, 2, 3, 4, 5, 4, 3, 2); fl.push(5, 4, 3, 2, 1, 2, 3, 4); } for (let i = 11; i > 5; i--) { ms.push(...dn.map((x) => at(i + x))); fr.push(5, 4, 3, 2, 1, 2, 3, 4); fl.push(1, 2, 3, 4, 5, 4, 3, 2); } ms.push(at(1 + 0) - 2); fr.push(1); fl.push(5); rh.push(...hold(line(ms, fr, "R"))); lh.push(...hold(line(ms.map((m) => m - 12), fl, "L"))); }
   else if (kind === "blues") { meta.swing = true; meta.tempo = bpm; const sc = [...SCALES.blues.slice(0, 6), ...SCALES.blues.map((x) => x + 12)]; rh.push(...hold(line(upDown(sc.map((x) => r + x)), upDown(F2("1234121234123")), "R"))); }
   else { const q = (m, t, d, h, f) => ({ t, d, midi: m, hand: h, finger: f }), F = formOf("two5", key, 1); meta.chords = F.src; meta.swing = true; meta.band = "swing"; let prev = null; for (const s of F.segs) { const v = guide2(s.ch, prev); prev = v; for (const m of v) rh.push(q(m, s.b * 480, 1920, "R", m === v[0] ? 1 : 5)); let b = 36 + s.ch.root; if (b < 38) b += 12; lh.push(q(b, s.b * 480, 1920, "L", b === 36 ? 5 : 0)); } }
+  // Піднятий сьомий ступінь мінору пишеться на своєму місці: у до♯ мінорі це сі♯, у соль♯ мінорі фа𝄪
+  if (T.minor) { const k = parseKey(meta.key).tonic, st = mod(k.step - 1, 7); for (const n of [...rh, ...lh]) if (mod(n.midi - r, 12) === 11) n.p = [-1, 0, 1, 2].flatMap((a) => [1, 2, 3, 4, 5, 6, 7].map((o) => pitch(st, a, o))).find((p) => p.midi === n.midi); }
   const raw = hand === "R" ? rh : hand === "L" && lh.length ? lh : [...rh, ...lh], sc = fromNotes(meta, raw); cache.set(id, sc); return sc;
 }
 const guide2 = (ch, prev) => guides(ch, prev, 53, 69);

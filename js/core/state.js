@@ -9,6 +9,12 @@ export const SKILL_UA = { reading: "Читання нот", rhythm: "Ритм", 
 
 export const fresh = () => ({ v: VERSION, epoch: 0, prefs: {}, skills: {}, cards: {}, lessons: {}, pieces: {}, tests: {}, days: {}, imports: {} });
 
+/** Чи схоже це на стан «Ладу»: спільний файл міг зіпсувати хтось чужий. */
+export function sane(s, now = Date.now()) {
+  const map = (x) => x === undefined || (x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((v) => v !== null && typeof v === "object" && !Array.isArray(v)));
+  if (!s || typeof s !== "object" || !(s.v >= 1) || !(s.epoch === undefined || (s.epoch >= 0 && s.epoch < now + 2 * 864e5))) return false;
+  return ["prefs", "skills", "cards", "lessons", "pieces", "tests", "days", "imports"].every((k) => map(s[k])) && Object.values(s.days || {}).every(map);
+}
 const newer = (a, b) => (!a ? b : !b ? a : (b.u || 0) > (a.u || 0) ? b : (b.u || 0) < (a.u || 0) ? a : JSON.stringify(a) >= JSON.stringify(b) ? a : b);
 const mergeMap = (a = {}, b = {}) => { const o = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) o[k] = newer(a[k], b[k]); return o; };
 

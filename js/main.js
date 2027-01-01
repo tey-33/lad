@@ -18,7 +18,7 @@ function chrome(cur) {
 const home = (x) => () => { location.hash = x; };
 function render() {
   scroll[route] = scrollY; closeStage(); const [, r = "", arg = ""] = location.hash.split("/"); route = r; chip(src); chrome(r); put(main);
-  const page = { "": V.today, course: (e) => V.course(e, arg), pieces: V.library, drills: V.drills, progress: V.progress, settings: V.settings, method: V.method }[r];
+  const page = { "": V.today, course: (e) => V.course(e, arg), pieces: V.library, drills: V.drills, progress: (e) => V.progress(e, arg), settings: V.settings, method: V.method }[r];
   if (r === "lesson") return openLesson(arg, home(`#/course/${arg.split(".")[0]}`)); if (r === "piece") return openPiece(arg, { exit: home("#/pieces") }); if (r === "test") return openAssessment(home("#/progress"));
   if (!page) { location.hash = "#/"; return; } page(main); document.title = `${NAV.find((n) => n[0] === r)?.[1] || { settings: "Налаштування", method: "Метод" }[r]}, Лад`; if (!arg) scrollTo(0, 0); main.focus({ preventScroll: true });
 }

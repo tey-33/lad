@@ -47,7 +47,7 @@ export function spell(m, fifths = 0) {
     if (mod(STEP_PC[step] + alter, 12) !== pc) continue;
     const inKey = keyAlter(step, fifths) === alter;
     const cost = inKey ? 0 : alter === 0 ? 1 : (alter > 0) === (fifths >= 0) ? 2 : 3;
-    const odd = alter !== 0 && [0, 5, 4, 11].includes(pc) ? 5 : 0;
+    const odd = alter !== 0 && !inKey && [0, 5, 4, 11].includes(pc) ? 5 : 0;
     if (!best || cost + odd < best.cost) best = { cost: cost + odd, step, alter };
   }
   const oct = Math.floor((m - best.alter) / 12) - 1;

@@ -1,6 +1,8 @@
 // Збереження на пристрої та спільний прогрес через приватний репозиторій GitHub користувача.
 
-import { fresh, merge, addDay } from "./state.js";
+import { fresh, merge, addDay, sane } from "./state.js";
+import { dayKey } from "./srs.js";
+import { copy, isEmpty, shrinks } from "./backup.js";
 
 const KEY = "lad.state", CFG = "lad.sync", DEV = "lad.device", LOCAL = "lad.local";
 const ls = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
@@ -16,14 +18,21 @@ let timer;
 export function save(quiet) { ls.set(KEY, S); if (!quiet) ping("save"); if (sync.on) { clearTimeout(timer); timer = setTimeout(() => push(), 4000); } }
 export function track(patch) { addDay(S, device, patch); save(true); }
 export function adopt(other) { S = merge(S, other); ls.set(KEY, S); ping("merge"); }
+/** Копія раз на день, ще до першої синхронізації: у ній те, чим закінчився попередній день. */
+export async function copyToday() { const k = dayKey(); if (local.copied === k || isEmpty(S)) return; if (await copy(S, "day")) { local.copied = k; saveLocal(); } }
+/** Повернути копію. Стан стає новішим за все, що є в спільному файлі, тож переможе на всіх пристроях. */
+export async function restore(rec) {
+  const old = JSON.parse(rec.text); if (!sane(old)) throw new Error("Ця копія пошкоджена."); if (!(await copy(S, "restore"))) throw new Error("Не вдалося зберегти теперішній прогрес, тому нічого не змінено.");
+  S = { ...fresh(), ...old, epoch: Math.max(Date.now(), (S.epoch || 0) + 1, (old.epoch || 0) + 1) }; delete local.wiped; saveLocal(); ls.set(KEY, S); ping("merge"); if (sync.on) return push();
+}
 // інша вкладка цього ж браузера
 addEventListener("storage", (e) => { if (e.key === KEY && e.newValue) { try { S = merge(S, JSON.parse(e.newValue)); ping("merge"); } catch {} } });
 
-export function reset() { const n = fresh(); n.epoch = Date.now(); S = n; ls.set(KEY, S); ping("merge"); if (sync.on) return push(); }
+export async function reset() { await copy(S, "reset"); const n = fresh(); n.epoch = Date.now(); S = n; delete local.wiped; saveLocal(); ls.set(KEY, S); ping("merge"); if (sync.on) return push(); }
 
 /* ---------- копія у файл ---------- */
 export const exportText = () => JSON.stringify({ app: "lad", at: new Date().toISOString(), state: S });
-export function importText(t) { const j = JSON.parse(t); if (j.app !== "lad" || !j.state?.v) throw new Error("Це не копія прогресу з «Ладу»."); adopt(j.state); save(true); }
+export function importText(t) { const j = JSON.parse(t); if (j.app !== "lad" || !sane(j.state)) throw new Error("Це не копія прогресу з «Ладу»."); copy(S, "import"); adopt({ ...j.state, epoch: S.epoch || 0 }); save(true); } // той самий epoch: копія додається, навіть якщо прогрес потім стирали
 
 /* ---------- GitHub ---------- */
 const owner = location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : "tey-33";
@@ -48,7 +57,16 @@ async function pull() {
   if (!r.ok) throw new SyncError(`GitHub відповів помилкою ${r.status}.`);
   const j = await r.json(); let text = j.content;
   if (!text && j.sha) text = (await (await gh(`/git/blobs/${j.sha}`)).json()).content;
-  try { return { sha: j.sha, state: JSON.parse(unb64(text)) }; } catch { throw new SyncError("Файл progress.json пошкоджено. Прогрес на пристрої цілий."); }
+  let state = null; try { state = JSON.parse(unb64(text)); } catch { /* нижче */ } return sane(state) ? { sha: j.sha, state } : { sha: j.sha, state: null, bad: true };
+}
+/** Прийняти спільний стан. Якщо він замінює прогрес або забирає пройдене (стерли, повернули копію, зіпсували), спершу зберігаємо своє. */
+async function take(state) {
+  const swap = (state.epoch || 0) > (S.epoch || 0), lost = swap ? shrinks(S, state) : shrinks(S, merge(S, state), ["lessons", "days"]);
+  if ((swap || lost) && !isEmpty(S)) {
+    if (!(await copy(S, "swap"))) throw new SyncError("Спільний прогрес замінено, а зберегти тут копію не вдалося. Звільни місце на пристрої.");
+    if (lost) { local.wiped = Date.now(); saveLocal(); }
+  }
+  adopt(state);
 }
 let running = null, again = false;
 export function push() {
@@ -58,8 +76,10 @@ export function push() {
   running = (async () => {
     try {
       for (let i = 0; i < 4; i++) {
-        const { sha, state } = await pull();
-        if (state) adopt(state);
+        const { sha, state, bad } = await pull();
+        // Зіпсований файл перезаписуємо своїм прогресом. Порожній пристрій цього не робить: йому нема чим.
+        if (bad && isEmpty(S)) throw new SyncError("Файл progress.json пошкоджено. Синхронізуй спершу пристрій, на якому прогрес є.");
+        if (state) await take(state);
         if (state && JSON.stringify(sortKeys(state)) === JSON.stringify(sortKeys(S))) break;
         const r = await gh("/contents/progress.json", { method: "PUT", body: JSON.stringify({ message: `progress ${device}`, content: b64(JSON.stringify(S)), ...(sha ? { sha } : {}) }) });
         if (r.ok) break;
@@ -86,7 +106,7 @@ export async function connect(token, repo) {
 }
 export function disconnect() { delete cfg.token; keep(); sync.state = "idle"; sync.error = ""; ping("sync"); }
 export function autoSync() {
-  if (sync.on) push();
+  copyToday().finally(() => { if (sync.on) push(); });
   addEventListener("online", () => push());
-  document.addEventListener("visibilitychange", () => { if (sync.on && (document.visibilityState === "hidden" || Date.now() - sync.last > 60000)) push(); });
+  document.addEventListener("visibilitychange", () => { copyToday(); if (sync.on && (document.visibilityState === "hidden" || Date.now() - sync.last > 60000)) push(); });
 }

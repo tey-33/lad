@@ -5,7 +5,9 @@ import { Estimator, readingItem, harmonyItem, memoryItem, earItem, summary, rng,
 import { rhythmSheet, sightSheet } from "../core/generator.js";
 import { S, save, track } from "../core/store.js";
 import { setSkill, SKILLS, SKILL_UA } from "../core/state.js";
-import { startUnit } from "../content/course.js";
+import { startUnit, startJazz } from "../content/course.js";
+import { nextLesson, gradeNow } from "./path.js";
+import { GRADES } from "../core/grades.js";
 import { staff, rhythmTask, choice, echoTask, buildTask, sightTask } from "./drills.js";
 import { keyboard, fitRange } from "./keyboard.js";
 import { listen, expect, hasPiano } from "../audio/input.js";
@@ -40,9 +42,10 @@ export function openAssessment(exit, { plan = false } = {}) {
   const end = () => {
     const now = Date.now(); for (const [key, v] of Object.entries(out)) setSkill(S, key, v, now, { m: now }); if (Object.keys(out).length) S.tests[`t${now}`] = { v: Object.fromEntries(Object.entries(out).map(([a, b]) => [a, Math.round(b * 100) / 100])), u: now }; save(); track({ did: "test", blocks: 1 });
     s.clear(); s.kb.hidden = true; const sum = summary(out); if (!sum) { put(s.body, h("p.mid.msg", "Усі частини пропущено, тож рівень не виміряно.")); return put(s.tools, h("button.btn.main", { onclick: exit }, "Готово")); }
-    const u = startUnit(sum.overall); S.prefs.start = { v: u.id, u: now }; save();
-    put(s.body, h("div.mid.stack.lg", { style: { "max-width": "720px" } }, h("div", h("h1", sum.level.name), h("p", sum.level.about)), profile(out, sum.weak), h("div.stack", sum.weak.length ? h("p", `Найбільше тебе зараз стримує: ${sum.weak.map((x) => SKILL_UA[x].toLowerCase()).join(" і ")}. План дня даватиме цьому більше часу.`) : h("p", "Навички розвинені рівномірно. План дня чергуватиме їх."), h("p", `Почни з розділу «${u.title}».`), sum.missing.length ? h("p.soft", `Не виміряно: ${sum.missing.map((x) => SKILL_UA[x].toLowerCase()).join(", ")}.`) : null, h("p.soft.small", "Оцінка орієнтовна, з похибкою приблизно пів рівня. Це не іспит. Повтори за два-три тижні, щоб побачити зміни."))));
-    put(s.tools, plan ? h("button.btn.main", { onclick: exit }, "Далі за планом") : [h("button.btn", { onclick: exit }, "До плану на сьогодні"), h("a.btn.main", { href: `#/course/${u.id}` }, "Відкрити розділ")]);
+    S.prefs.start = { v: startUnit(sum.overall).id, u: now }; if (out.jazz !== undefined || !S.prefs.startJazz) S.prefs.startJazz = { v: startJazz(out.jazz ?? 0).id, u: now }; save();
+    const u = nextLesson(), gr = GRADES[gradeNow()].name;
+    put(s.body, h("div.mid.stack.lg", { style: { "max-width": "720px" } }, h("div", h("h1", sum.level.name), h("p", sum.level.about)), profile(out, sum.weak), h("div.stack", sum.weak.length ? h("p", `Найбільше тебе зараз стримує: ${sum.weak.map((x) => SKILL_UA[x].toLowerCase()).join(" і ")}. План дня даватиме цьому більше часу.`) : h("p", "Навички розвинені рівномірно. План дня чергуватиме їх."), h("p", u ? `Далі шлях веде до уроку «${u.title}». Етап: ${gr}.` : "Усі уроки шляху пройдено."), sum.missing.length ? h("p.soft", `Не виміряно: ${sum.missing.map((x) => SKILL_UA[x].toLowerCase()).join(", ")}.`) : null, h("p.soft.small", "Оцінка орієнтовна, з похибкою приблизно пів рівня. Це не іспит. Повтори за два-три тижні, щоб побачити зміни."))));
+    put(s.tools, plan ? h("button.btn.main", { onclick: exit }, "Далі за планом") : [h("button.btn", { onclick: exit }, "До плану на сьогодні"), u ? h("a.btn.main", { href: `#/course/${u.unit}` }, "Відкрити розділ") : null]);
   };
   begin();
 }

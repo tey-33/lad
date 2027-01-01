@@ -106,3 +106,12 @@ test("гами записано правильно: кожен ступінь н
   for (const kind of ["arp", "arpm"]) for (const key of TECH[kind].keys) { const ns = row(kind, key, "L", 3); assert.deepEqual([(ns[1].step - ns[0].step + 7) % 7, (ns[2].step - ns[1].step + 7) % 7], [2, 2], `${kind} ${key}: ${ns.map(nm).join(" ")}`); }
   assert.equal(row("minor", "C#", "R", 8).map(nm).join(" "), "C# D# E F# G# A B# C#"); assert.equal(row("minor", "G#", "R", 8).map(nm).join(" "), "G# A# B C# D# E Fx G#"); assert.equal(row("scale", "Gb", "R", 8).map(nm).join(" "), "Gb Ab Bb Cb Db Eb F Gb");
 });
+import { TOPICS } from "../js/content/selfcheck.js"; import { nextCheck, resultOf } from "../js/core/selfcheck.js"; import { lessonById as LB } from "../js/content/course.js";
+test("самоперевірка: теми повні, розклад не частіше ніж раз на три дні, невдале повертається за тиждень", () => {
+  assert.equal(new Set(TOPICS.map((t) => t.id)).size, TOPICS.length); for (const t of TOPICS) { assert.ok(t.how.length && t.task && t.checks.length >= 3 && t.checks.every((c) => c.length === 2 && c[0].endsWith("?") && c[1])); assert.ok(t.after ? LB[t.after] : t.from >= 0, t.id); assert.ok(t.rec !== "video" || t.shot, t.id); }
+  const s = fresh(), d = 864e5, t0 = new Date(2027, 0, 5, 12).getTime(), L = pathUnits().flatMap((u) => u.lessons); assert.equal(nextCheck(s, TOPICS, { now: t0 }).id, "seat"); assert.equal(nextCheck(s, TOPICS, { now: t0, away: true }), null);
+  s.prefs["self.seat"] = { v: { at: t0, bad: [1] }, u: 1 }; L.slice(0, 80).forEach((l) => { s.lessons[l.id] = { done: t0 - d, n: 1, acc: 1, u: 1 }; }); addDay(s, "d", { did: "x" }, t0);
+  assert.equal(nextCheck(s, TOPICS, { now: t0 + 2 * d }), null); assert.equal(nextCheck(s, TOPICS, { now: t0 + 3 * d }).id, "hand"); assert.equal(nextCheck(s, TOPICS, { now: t0 + 7 * d }).id, "seat"); assert.equal(nextCheck(s, TOPICS.filter((t) => t.id === "copy"), { now: t0 + 9 * d, goal: "classic" }), null);
+  const seen = new Set(); for (let i = 3; i < 60; i++) { const now = t0 + i * d, c = nextCheck(s, TOPICS, { now }), p = buildPlan(s, { lessons: L, goal: "jazz", check: c, now: t0 + d, minutes: 20 }); assert.equal(p.blocks.filter((b) => b.kind === "self").length, c ? 1 : 0); assert.ok(p.minutes <= 28); if (c) { seen.add(c.id); s.prefs[`self.${c.id}`] = { v: { at: now, bad: [] }, u: now }; } }
+  assert.equal(seen.size, TOPICS.length); assert.ok(resultOf(s, "pedal")); assert.ok(!buildPlan(s, { lessons: L, check: TOPICS[0], minutes: 10, now: t0 + d }).blocks.some((b) => b.kind === "self"));
+});

@@ -31,9 +31,9 @@ const jazzDrill = (n, now, shift = 0) => { const c = JZ.filter((x) => n >= x[1])
 
 /**
  * opts: {minutes, away (без інструмента), lessons: один шлях [{id,unit,title,jazz}], goal: jazz|classic, jazzDone: скільки джазових уроків уже позаду,
- *        tech: {cfg,title,why} гама на сьогодні або null, pieces:{id:{title,level,tag}}, test: чи починати з діагностики, now}
+ *        tech: {cfg,title,why} гама на сьогодні або null, check: {id,title,short} тема самоперевірки або null, pieces:{id:{title,level,tag}}, test: чи починати з діагностики, now}
  */
-export function buildPlan(state, { minutes = 20, away = false, lessons = [], goal = "classic", jazzDone, tech = null, pieces = {}, test = false, now = Date.now() } = {}) {
+export function buildPlan(state, { minutes = 20, away = false, lessons = [], goal = "classic", jazzDone, tech = null, check = null, pieces = {}, test = false, now = Date.now() } = {}) {
   const out = [], today = dayKey(now); let left = minutes;
   const did = new Set(daySum(state, today).did);
   const push = (b, must) => { if (out.some((x) => x.id === b.id)) return; if (!must && left < b.min * 0.7) return; out.push({ ...b, done: did.has(b.id) }); left -= b.min; };
@@ -64,7 +64,10 @@ export function buildPlan(state, { minutes = 20, away = false, lessons = [], goa
 
   // Між уроками обидва боки лишаються в пальцях: коли урок з основ, поруч джазова вправа; гами через день, у довгому занятті щодня
   const nj = jazzDone ?? lessons.filter((l) => l.jazz && state.lessons[l.id]?.done).length, jb = goal === "jazz" && nj > 0 && !(next?.jazz && !hold) ? { ...jazzDrill(nj, now), jazz: true } : null, tb = tech && !away ? { id: "tech", kind: "tech", tech: tech.cfg, title: tech.title, why: tech.why, min: 4 } : null, long = minutes >= 35;
-  if (!short) { if (jb && (long || odd || !tb)) push(jb, true); if (tb && (long || !odd || !jb)) push(tb, true); } else if (!next && (jb || tb)) push(jb && (odd || !tb) ? jb : tb, true);
+  // Самоперевірка раз на кілька днів: те, чого застосунок не бачить. У середньому занятті вона стає замість вправи
+  const self = check && !test && gap !== null && gap < 4 && !short;
+  if (self) push({ id: `self:${check.id}`, kind: "self", topic: check.id, title: check.title, why: `Перевір себе. ${check.short}`, min: 4 }, true);
+  if (!short && (!self || long)) { if (jb && (long || odd || !tb)) push(jb, true); if (tb && (long || !odd || !jb)) push(tb, true); } else if (short && !next && (jb || tb)) push(jb && (odd || !tb) ? jb : tb, true);
 
   // 4. Робота над твором
   const work = active.find(([id]) => did.has(`piece:${id}`) || did.has(`mental:${id}`)) || active.find(([, p]) => pieceStage(p) !== "ready");

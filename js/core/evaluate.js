@@ -170,13 +170,16 @@ export function advice(rep, { bar = (b) => b + 1, name = null } = {}) {
   return out.slice(0, 2);
 }
 
+/** Найповільніший темп, до якого варто сходити. Між рідкими ударами рівно тримати ритм важче, ніж у помірному темпі. pace: як людина грає цей твір без метронома. */
+export const slowest = (tempo, pace = 0) => Math.max(30, Math.round(Math.min(45, tempo * 0.7, pace ? pace * 0.9 : 45)));
+
 /**
  * Тренер уривка. Повторює те, що роблять найкращі піаністи з дослідження Duke та ін. (2009):
  * локалізувати помилку, сповільнитись до безпомилкового темпу, повторювати, поки не закріпиться,
  * і лише тоді піднімати темп та повертати уривок у контекст.
  */
 export class PassageCoach {
-  constructor(target, start) { this.target = target; this.bpm = Math.round(start || target * 0.6); this.need = 3; this.streak = 0; this.fails = 0; this.reps = 0; this.good = 0; this.stage = "build"; this.best = 0; }
+  constructor(target, start, floor = slowest(target)) { this.target = target; this.floor = Math.min(floor, target); this.bpm = Math.max(this.floor, Math.round(start || target * 0.6)); this.need = 3; this.streak = 0; this.fails = 0; this.reps = 0; this.good = 0; this.stage = "build"; this.best = 0; }
   result(rep) {
     this.reps++;
     const clean = rep.missed === 0 && rep.extra.length === 0 && rep.rhythm >= 0.75;
@@ -189,7 +192,7 @@ export class PassageCoach {
     }
     this.streak = 0; this.fails++;
     if (this.stage === "context") { if (this.fails >= 2) { this.stage = "build"; this.fails = 0; } return "retry"; }
-    if (this.fails >= 2) { this.fails = 0; const b = Math.max(30, Math.round(this.bpm * 0.82)); const moved = b < this.bpm; this.bpm = b; return moved ? "slower" : "retry"; }
+    if (this.fails >= 2) { this.fails = 0; const b = Math.max(this.floor, Math.round(this.bpm * 0.82)); const moved = b < this.bpm; this.bpm = b; return moved ? "slower" : "retry"; }
     return "retry";
   }
 }

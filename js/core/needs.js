@@ -18,6 +18,8 @@ export const NEEDS = {
   sev: ["септакорди", "t.dom|j2.1"],
   sym7: ["джазові акорди, як Dm7 чи Cmaj7", "j5.1"],
 };
+/** Наскільки складний ритм твору: його ноти кажуть про це точніше, ніж загальний рівень. */
+export const rhythmOf = (needs) => (needs.includes("short") || needs.includes("six") ? 5 : needs.includes("synco") ? 4 : needs.includes("dot") ? 3 : needs.includes("eighth") ? 2 : 1);
 const memo = new WeakMap(), SIGNS = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, "F#": 6, "C#": 7, F: 1, Bb: 2, Eb: 3, Ab: 4, Db: 5, Gb: 6, Cb: 7, Am: 0, Em: 1, Bm: 2, "F#m": 3, "C#m": 4, "G#m": 5, Dm: 1, Gm: 2, Cm: 3, Fm: 4, Bbm: 5 };
 /** Перелік ключів із NEEDS. Поодинокий випадок твору не закриває, потрібно кілька. */
 export function needsOf(score) {

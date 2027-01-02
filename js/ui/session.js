@@ -16,7 +16,9 @@ import { nextCheck } from "../core/selfcheck.js";
 import { openCheck } from "./selfcheck.js";
 import { hasPiano, input } from "../audio/input.js";
 import { owe, debts, needOf, canNow, oldest, NEED } from "../core/owe.js";
-import { stage, sourceDialog } from "./stage.js";
+import { stage, sourceDialog, liveStage } from "./stage.js";
+import { learnPace, SIZE } from "../core/pace.js";
+import { partOf } from "../core/part.js";
 import { openLesson } from "./lesson.js";
 import { openPiece } from "./practice.js";
 import { openDrill } from "./drills.js";
@@ -63,17 +65,25 @@ export const canExtra = () => !!debtNow() || !!extraBlock(S, planToday().blocks,
 export function startExtra() { const d = debtNow(); if (d) return launch(d.b); const b = extraBlock(S, planToday().blocks, opts()); if (!b) return home(); const v = S.prefs[slot()].v; keep({ ...v, blocks: [...v.blocks, b] }); launch(b); }
 export function startSession() { const p = planToday(); p.cur < 0 ? finish() : launch(p.blocks[p.cur]); }
 
+/* Справжня тривалість завдання. Перерване рахуємо разом із продовженням; якщо сторінку перезавантажили посередині, пропускаємо. */
+const spent = new Map(); let run = null; const secNow = () => daySum(S, dayKey()).sec + (liveStage()?.acc || 0);
+const begin = (b) => { const old = spent.get(b.id), cut = old === undefined && (partOf(S, b.kind) || S.lessons[b.lesson]?.at); run = { b, t: secNow(), day: dayKey(), n: daySum(S, dayKey()).did.length, ok: !cut && !b.steps && !b.done && !(b.lesson && ((k) => k.skip.size || k.from.size)(knownIn(lessonById[b.lesson]))) }; };
+function timed(id, how) {
+  const r = run; run = null; if (!r || r.b.id !== id || r.day !== dayKey() || !r.ok || how === "skip") return; const d = daySum(S, dayKey()), sec = (spent.get(id) || 0) + secNow() - r.t;
+  if (!d.did.includes(id)) return spent.set(id, sec); spent.delete(id); if (d.did.length !== r.n + 1 || r.b.kind === "piece") return;
+  const L = r.b.kind === "lesson" && lessonById[r.b.lesson]; if (L && debts(S).some((x) => x.b.lesson === L.id)) return; learnPace(S, L ? (L.theory ? "theory" : "lesson") : r.b.kind, sec, L ? L.steps.length : r.b.n || (r.b.kind === "sight" ? 2 : SIZE[r.b.kind]?.[0]) || 1); save();
+}
 /** Відкрити завдання плану; після нього заняття веде далі. Вихід хрестиком до завершення повертає на головну. */
 export function launch(b) {
   const need = ["piece", "cold", "sight", "tech", "touch"].includes(b.kind) && !hasPiano(), exit = (how) => after(b.id, how);
-  const go = () => {
+  const go = () => { begin(b);
     if (b.kind === "test") return openAssessment(exit, { plan: true }); if (b.kind === "lesson") return openLesson(b.lesson, exit, { only: b.steps });
     if (b.kind === "piece") return openPiece(b.piece, { exit, plan: b.min }); if (b.kind === "cold") return openPiece(b.piece, { cold: true, exit }); if (b.kind === "self") return openCheck(b.topic, exit);
-    openDrill(b.kind, b.kind === "tech" ? b.tech : b.kind === "mental" && b.piece ? { piece: b.piece } : { n: b.kind === "sight" ? 2 : undefined }, exit);
+    openDrill(b.kind, b.kind === "tech" ? b.tech : b.kind === "mental" && b.piece ? { piece: b.piece } : { n: b.n ?? (b.kind === "sight" ? 2 : undefined) }, exit);
   };
   if (need && !local.asked) { local.asked = true; saveLocal(); return sourceDialog(go); } go();
 }
-function after(id, how) { const p = planToday(), b = p.blocks.find((x) => x.id === id); if (how === "skip" && b) { skip(id); return between(null); } if (!b?.done) return home(); p.cur < 0 ? finish() : between(b); }
+function after(id, how) { timed(id, how); const p = planToday(), b = p.blocks.find((x) => x.id === id); if (how === "skip" && b) { skip(id); return between(null); } if (!b?.done) return home(); p.cur < 0 ? finish() : between(b); }
 
 function between(prev) {
   const p = planToday(), b = p.blocks[p.cur]; if (!b) return finish();

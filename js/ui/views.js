@@ -8,7 +8,7 @@ import { summary } from "../core/assess.js";
 import { LESSONS, JAZZ, STAGES, lessonById } from "../content/course.js";
 import { THEORY } from "../content/theory.js";
 import { known, nextTheory } from "../core/teach.js";
-import { doneCount } from "../core/state.js";
+import { doneCount } from "../core/state.js"; import { paceReport } from "../core/pace.js";
 import { lessonAt, partOf } from "../core/part.js";
 import { icsFor, googleUrl } from "../core/remind.js";
 import { GRADES, part } from "../core/grades.js";
@@ -40,7 +40,7 @@ export function today(el) {
   const title = all ? "На сьогодні все" : `${started ? "Лишилося" : "Сьогодні"} приблизно ${left} ${plural(left, "хвилина", "хвилини", "хвилин")}`, n = st.n;
   put(el, h("section.today.on-dark", local.wiped ? wipedNote(el) : null, h("div.today-head", h("div.stack", h("div.row", h("h1", title), n ? h(`span.strk${st.today ? ".on" : ""}`, `Стрік ${n} ${plural(n, "день", "дні", "днів")}`) : null), h("p.soft", all ? "Сон закріпить вивчене. Можна пограти щось для себе." : teacherNote(S, blocks)),
       h("div.row", all ? (canExtra() ? h("button.btn", { onclick: startExtra }, "Хочу ще") : null) : h("button.btn.main", { onclick: startSession }, icon("play"), started ? "Продовжити заняття" : "Почати заняття"))),
-    h("div.row", seg([[10, "10 хв"], [20, "20 хв"], [35, "35 хв"]], mins, (v) => { setPref("minutes", v); today(el); }, "Тривалість"))),
+    h("div.row", seg([[10, "10 хв"], [20, "20 хв"], [35, "35 хв"], [50, "50 хв"]], mins, (v) => { setPref("minutes", v); today(el); }, "Тривалість"))),
     h("div.felt"), h("div.keys", blocks.map((b, i) => h(`button.pkey${b.done ? ".done" : ""}`, { onclick: () => launch(b) }, h("div.cap", i === cur ? h("span.now", { style: { color: "#fff" } }, started ? "Далі" : "Перше") : b.done ? h("span.tick", { style: { color: "#0a6446" } }, "Зроблено") : b.skip ? h("span", "Пропущено") : null, h("b", b.title), h("span", `${b.min} хв. ${b.done ? b.why : resume(b) || b.why}`)))))),
     owedBox(el, all),
     h("section.facts", h("div", h("h2", n ? `Стрік ${n} ${plural(n, "день", "дні", "днів")}` : "Стрік"), week(), h("p.soft", streakText(st), st.best > n ? ` Найдовший: ${st.best}.` : "")), h("div", h("h2", "Рівень"), levelLine())),
@@ -129,10 +129,20 @@ export function progress(el, focus) {
   const last = Math.max(0, ...SKILLS.map((k) => S.skills[k]?.m || 0)), old = last && Date.now() - last > 14 * DAY;
   put(el, h("div.row.between", h("h1", "Прогрес"), h("a.btn", { href: "#/test", class: old || !last ? "main" : "" }, last ? "Повторити діагностику" : "Пройти діагностику")),
     h("section.panel.stack.lg", sum ? h("div", h("h2", sum.level.name), h("p.soft", sum.level.about)) : h("p", "Профіль заповниться після діагностики або перших тренувань."), profile(v, sum?.weak), h("p.soft.small", "Шкала від 0 до 8. Після діагностики рівні поволі рухаються за твоїми результатами у вправах.")),
+    paceBox(),
     gradesBox(focus),
     tests.length > 1 ? h("section.panel.stack", h("h2", "Як змінювався рівень"), h("div", { style: { overflow: "auto" } }, h("table.t.num", h("thead", h("tr", h("th", "Дата"), SKILLS.map((k) => h("th", SKILL_UA[k])))), h("tbody", tests.slice(-6).reverse().map((t) => h("tr", h("td", new Date(t.u).toLocaleDateString("uk")), SKILLS.map((k) => h("td", t.v[k] === undefined ? "–" : t.v[k].toFixed(1).replace(".", ","))))))))) : null,
     h("section.facts", h("div", h("h2", "Стрік"), streakBox()), h("div", h("h2", "Разом"), h("p", `${Math.floor(tot / 3600)} год ${Math.round((tot % 3600) / 60)} хв занять, ${nt.toLocaleString("uk")} ${plural(nt, "нота", "ноти", "нот")}, ${done} з ${LESSONS.length + JAZZ.length} уроків.`)),
       slow.length ? h("div", h("h2", "Ноти, що гальмують"), h("ul.tips", slow.map(([id, c]) => h("li", `${noteLabel(id)}: ${((c.ms || 0) / 1000).toFixed(1).replace(".", ",")} с`)))) : null));
+}
+/** Чи вистачає занять: скільки їх, чи встигає план і коли приблизно буде грейд. */
+function paceBox() {
+  const g = gradeNow(), r = paceReport(S, g, pref("minutes", 20)); if (!r) return null; const n1 = (x) => x.toFixed(1).replace(".", ","), m = Math.round(r.perDay), go = pref("minutes", 20);
+  const verdict = r.share >= 1.3 ? `Це більше за обрані ${go} хв на день, тож займаєшся ти точно не мало.` : r.share >= 0.7 ? `Це якраз близько до обраних ${go} хв на день.` : `Це менше за обрані ${go} хв на день. Краще коротке заняття щодня, ніж довге раз на тиждень.`;
+  const when = r.months >= 18 ? `${n1(r.months / 12)} року` : `${r.months} ${plural(r.months, "місяць", "місяці", "місяців")}`;
+  return h("section.panel.stack", { id: "pace" }, h("h2", "Чи вистачає занять"), h("p", h("b", `У середньому ${m} хв на день`), ` за останні ${r.span} ${plural(r.span, "день", "дні", "днів")}. ${verdict}`),
+    h("p", r.total >= r.need ? `За годинами цей етап уже позаду: зіграно ${n1(r.total)} год. Далі дивись на вимоги нижче.` : `До кінця етапу «${GRADES[g].name}» зазвичай потрібно приблизно ${r.need} годин від самого початку, а в тебе ${n1(r.total)}. ${r.sure ? "З таким темпом" : `Якщо займатися по ${go} хв щодня,`} це десь ${when}.`),
+    h("p.soft.small", "Години взято з опису іспитів ABRSM, це середнє для різних людей. Уроків у курсі вистачило б і на швидший темп, але пальцям і слуху потрібен час, тому план інколи пропускає нове й закріплює пройдене."));
 }
 /** Грейди: вимоги, які застосунок може почути, і скільки вже є. */
 function gradesBox(focus) {

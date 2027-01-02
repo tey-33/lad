@@ -169,11 +169,11 @@ test("повні версії: уривки ведуть до них, у нот�
     const s = fitKeys(parseScore(d), 61); assert.ok(s.lo >= KEYS[61][0] && s.hi <= KEYS[61][1], d.id); for (const st of select(s).steps) assert.equal(new Set(st.notes.map((n) => n.midi)).size, st.notes.length); }
 });
 
-test("коротке заняття: кожен третій день у ньому є твір, в інші дні урок", () => {
+test("коротке заняття: вміщує й урок, і твір, а коли уроки довгі, твір іде кожен третій день", () => { for (const slow of [false, true]) {
   const pieces = Object.fromEntries(PIECES.filter((p) => !p.full).map((p) => [p.id, p])), base = new Date(2027, 0, 5, 12).getTime(), L = pathUnits().flatMap((u) => u.lessons); let song = 0, les = 0;
-  for (let i = 0; i < 12; i++) { const s = fresh(), now = base + i * 864e5; s.pieces["elise-full"] = { on: true, u: 1, of: 9, got: 2, parts: { 0: { T: 0.8 } } }; for (const l of L.slice(0, 6)) s.lessons[l.id] = { done: now - 864e5, acc: 1 }; addDay(s, "d", { did: "lesson:x" }, now - 864e5); const b = buildPlan(s, { minutes: 10, lessons: L, pieces, now }).blocks; if (b.some((x) => x.kind === "piece")) song++; if (b.some((x) => x.kind === "lesson")) les++; }
-  assert.equal(song, 4); assert.equal(les, 8);
-});
+  for (let i = 0; i < 12; i++) { const s = fresh(), now = base + i * 864e5; if (slow) s.prefs["pace.lesson"] = { v: { s: 110, n: 5 }, u: 1 }; s.pieces["elise-full"] = { on: true, u: 1, of: 9, got: 2, parts: { 0: { T: 0.8 } } }; for (const l of L.slice(0, 6)) s.lessons[l.id] = { done: now - 864e5, acc: 1 }; addDay(s, "d", { did: "lesson:x" }, now - 864e5); const b = buildPlan(s, { minutes: 10, lessons: L, pieces, now }).blocks; if (b.some((x) => x.kind === "piece")) song++; if (b.some((x) => x.kind === "lesson")) les++; }
+  if (slow) { assert.equal(song, 4); assert.equal(les, 8); } else { assert.equal(song, 12); assert.equal(les, 12); }
+} });
 
 test("зв'язок пристроїв: кожне натискання доходить раз і по черзі, навіть якщо губиться третина пакетів", async () => {
   const { Pipe, Sync } = await import("../js/core/pipe.js"); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

@@ -63,9 +63,10 @@ function farNote(m, t, dur, vel, id) {
 export const release = (id) => { snd.live.get(id)?.stop(); snd.live.delete(id); };
 export function hush() { snd.far?.({ o: "h" }); snd.band?.(); snd.band = null; for (const v of voices) v.stop(); voices.clear(); snd.live.clear(); if (snd.click) { const ctx = snd.ctx; snd.click.disconnect(); snd.click = ctx.createGain(); snd.click.connect(ctx.destination); } }
 
-export function click(at, strong) {
-  const ctx = audio(); if (snd.far) return snd.far({ o: "c", t: Math.max(at, ctx.currentTime), s: !!strong }); const o = ctx.createOscillator(), g = ctx.createGain(), t = Math.max(at, ctx.currentTime);
-  o.type = "square"; o.frequency.value = strong ? 2350 : 1650; g.gain.setValueAtTime(strong ? 0.16 : 0.09, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.035);
+/** soft: тихий удар посеред долі, щоб у повільному темпі було на що спертися. */
+export function click(at, strong, soft) {
+  const ctx = audio(); if (snd.far) return snd.far({ o: "c", t: Math.max(at, ctx.currentTime), s: !!strong, q: !!soft }); const o = ctx.createOscillator(), g = ctx.createGain(), t = Math.max(at, ctx.currentTime);
+  o.type = "square"; o.frequency.value = strong ? 2350 : 1650; g.gain.setValueAtTime(strong ? 0.16 : soft ? 0.035 : 0.09, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.035);
   o.connect(g); g.connect(snd.click); o.start(t); o.stop(t + 0.05);
 }
 /** Програти послідовність [[midi,…],…] рівними долями. Повертає тривалість у секундах. */

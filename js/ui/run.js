@@ -108,8 +108,8 @@ export class Run {
     const count = s.barLen + short, tA = ctx.currentTime + 0.35, t0 = (this.t0 = tA + count * k); this.bpm = bpm; this.played = []; this.offs = []; this.state = "tempo";
     // метроном: вступ завжди, далі за бажанням
     const band = this.band(t0, k, true), four = !!s.swing && s.num === 4; // у свінгу метроном стукає на другу й четверту
-    const total = count + (sel.end - sel.t0), sub = s.den === 8 && s.num % 3 === 0 && s.num > 3 ? 3 : 0;
-    for (let i = 0; i * beat < total - 1; i++) { const at = tA + i * beat * k, intro = i * beat < count - 1; if (intro || (!band && this.o.click && local.click && (!four || (i % n) % 2))) { click(at, i % n === 0); if (sub && intro) for (let j = 1; j < sub; j++) click(at + (j * beat * k) / sub, false); } if (intro) this.later(() => cb.count?.((i % n) + 1, n), at - ctx.currentTime); }
+    const total = count + (sel.end - sel.t0), sub = s.den === 8 && s.num % 3 === 0 && s.num > 3 ? 3 : 0, half = !sub && !s.swing && beat === Q && bpm < 60; // повільні долі ділимо навпіл тихим ударом
+    for (let i = 0; i * beat < total - 1; i++) { const at = tA + i * beat * k, intro = i * beat < count - 1; if (intro || (!band && this.o.click && local.click && (!four || (i % n) % 2))) { click(at, i % n === 0); if (half) click(at + (beat * k) / 2, false, true); if (sub && intro) for (let j = 1; j < sub; j++) click(at + (j * beat * k) / sub, false); } if (intro) this.later(() => cb.count?.((i % n) + 1, n), at - ctx.currentTime); }
     this.later(() => cb.count?.(0), t0 - ctx.currentTime);
     if (echoHand && input.source !== "mic") for (const st of s.steps) if (st.t >= sel.t0 - 1 && st.t < sel.end - 1) for (const x of st.notes) if (this.o.hand !== "both" && x.hand !== this.o.hand) note(x.midi, { at: t0 + (st.t - sel.t0) * k, dur: x.d * k * 0.95, vel: 0.4 });
     this.anim(t0, sel, k, () => {});

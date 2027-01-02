@@ -31,7 +31,7 @@ function play(op) {
   if (op.o === "h") { hush(); voices.clear(); return; } if (op.o === "s") { snd.band?.(); snd.band = null; return; } if (op.o === "x") { voices.get(op.g)?.stop(); voices.delete(op.g); return; }
   const at = atCtx(op.t);
   if (op.o === "n") { voices.set(op.g, note(op.m, { at, dur: op.d, vel: op.v })); if (voices.size > 300) voices.delete(voices.keys().next().value); }
-  else if (op.o === "c") click(at, op.s);
+  else if (op.o === "c") click(at, op.s, op.q);
   else { const ctx = audio(); if (!snd.band) { bus = ctx.createGain(); bus.gain.value = 0.85; bus.connect(snd.master); const b = bus; snd.band = () => { b.gain.setTargetAtTime(0, ctx.currentTime, 0.02); setTimeout(() => b.disconnect(), 200); }; } if (op.o === "b") bassNote(ctx, bus, op.m, at, op.d, op.v); else hitDrum(ctx, bus, op.k, at, op.v); }
 }
 export async function startHost() {

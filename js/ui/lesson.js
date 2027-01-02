@@ -17,14 +17,18 @@ import { patchPiece, piece, runCoach } from "./practice.js";
 import { choice, echoTask, buildTask, notesDrill, rhythmTask, earDrill, sightTask, mentalTask } from "./drills.js";
 import { jamTask, tradeTask, symbolDrill, jazzEarDrill, techScore } from "./jazz.js";
 import { bandFor } from "../core/jazz.js"; import { playBand } from "../audio/band.js"; 
+import { owe } from "../core/owe.js"; import { hasPiano } from "../audio/input.js";
 import { audio, hush, sequence, load, note } from "../audio/sound.js";
 
 export const scoreOf = (d) => (typeof d === "string" ? getScore(d) : fit(d.tech ? techScore(...d.tech) : parseScore({ id: "x", title: "Вправа", tempo: 72, ...d })));
 
-export function openLesson(id, exit) {
-  const L = lessonById[id]; if (!L) return exit(); const s = stage({ title: L.title, exit, dots: L.steps.length }), { i: i0, res } = lessonAt(S.lessons[id], L.steps.length); let i = i0, sure = false;
+/** only: лише ці кроки, коли надолужуємо пропущене. */
+export function openLesson(id, exit, { only = null } = {}) {
+  const L = lessonById[id]; if (!L) return exit(); const s = stage({ title: L.title, exit, dots: L.steps.length }), { i: i0, res } = only?.length ? { i: only[0], res: [] } : lessonAt(S.lessons[id], L.steps.length); let i = i0, sure = false, at = 0, sk = i0 && !only?.length ? [...(S.lessons[id]?.sk || [])] : [];
   const save1 = (p) => { S.lessons[id] = { ...S.lessons[id], ...p, u: Date.now() }; save(); };
-  const next = (acc = 1) => { res[i] = acc; i++; save1({ at: i, res: Array.from(res, (x) => Math.round((x ?? 1) * 100) / 100), day: dayKey() }); step(); };
+  const next = (acc = 1) => { if (only?.length) { res[i] = acc; i = only[++at] ?? L.steps.length; return step(); } res[i] = acc; i++; save1({ at: i, res: Array.from(res, (x) => Math.round((x ?? 1) * 100) / 100), sk, day: dayKey() }); step(); };
+  /** Крок без інструмента: урок іде далі, а сам крок чекає у списку «Відпрацювати». */
+  const later = () => { if (only?.length) return exit("skip"); if (!sk.includes(i)) sk.push(i); next(0.5); };
   const step = () => {
     while (sure && L.steps[i]?.t === "say") { res[i] = 1; i++; } if (i >= L.steps.length) return end(); s.setDots(L.steps.length, i); const x = L.steps[i];
     if (x.t === "say") return sayStep(x); if (x.t === "quiz") { const o = rng(id + i).shuffle(x.opts); return choice(s, { q: x.q, opts: o, right: o.indexOf(x.opts[0]), why: x.why, seq: x.seq, gap: x.gap }, next); }
@@ -56,14 +60,16 @@ export function openLesson(id, exit) {
       put(s.tools, h("button.btn", { class: good ? "" : "main", onclick: () => { if (!good && x.mode === "tempo") { bpm = Math.max(40, Math.round(bpm * 0.85)); hints = 2; run.set({ hints }); } go(); } }, good ? "Ще раз" : x.mode === "tempo" ? "Ще раз, повільніше й з підказками" : "Ще раз"), w ? h("button.btn", { onclick: () => runCoach(s, { score, hand: x.hand || "both", from: w.from, to: w.to, target: bpm, done: () => playStep(x), back: () => playStep(x) }) }, "Відпрацювати складне місце") : null, h("button.btn", { class: good ? "main" : "", onclick: () => next(rep.score) }, good ? "Далі" : "Далі, повернусь пізніше"));
     } };
     const go = () => { put(out); if (x.mode === "wait") { run.wait(cb); msg.className = "msg"; msg.textContent = "Застосунок чекає на тебе."; } else run.tempo(bpm, cb); put(s.tools, h("button.btn", { onclick: () => { run.stop(); idle(); } }, icon("stop"), "Стоп")); };
-    const idle = () => put(s.tools, h("button.btn.main", { onclick: go }, icon("play"), "Грати"), h("button.btn", { onclick: () => run.demo(bpm === 60 && x.mode === "wait" ? Math.round(score.tempo * 0.85) : bpm) }, icon("ear"), "Приклад"), x.mode === "tempo" ? tempoCtl(() => bpm, (v) => { bpm = v; }, Math.max(120, x.bpm)) : null, tries ? null : h("button.btn.quiet", { onclick: () => next(0.5) }, "Пропустити"));
+    const idle = () => put(s.tools, h("button.btn.main", { onclick: go }, icon("play"), "Грати"), h("button.btn", { onclick: () => run.demo(bpm === 60 && x.mode === "wait" ? Math.round(score.tempo * 0.85) : bpm) }, icon("ear"), "Приклад"), x.mode === "tempo" ? tempoCtl(() => bpm, (v) => { bpm = v; }, Math.max(120, x.bpm)) : null, tries ? null : h("button.btn.quiet", { onclick: later }, "Пропустити"));
     idle();
   };
   const end = () => {
-    const graded = res.filter((_, j) => L.steps[j]?.t !== "say"), acc = graded.length ? graded.reduce((a, b) => a + (b ?? 1), 0) / graded.length : 1; const old = S.lessons[id] || {}, same = old.done && dayKey(old.done) === dayKey(); save1({ done: Date.now(), n: (old.n || 0) + (same ? 0 : 1), at: 0, res: [], acc: same ? Math.max(old.acc || 0, acc) : acc }); track({ did: `lesson:${id}`, blocks: 1 });
-    s.clear(); s.kb.hidden = true; s.setDots(L.steps.length, L.steps.length); const nx = nextLesson(), pc = L.steps.find((x) => x.addPiece)?.addPiece, bad = L.steps.map((x, j) => [x, j]).filter(([x, j]) => x.t !== "say" && (res[j] ?? 1) < 0.7);
-    put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", L.theory ? "Тему пройдено" : "Урок пройдено"), h("p", L.theory ? `Правильних відповідей ${pct(acc)}. Тепер вправи питатимуть і про це.` : `Точність уроку ${pct(acc)}.`), pc ? h("p", fullOf(pc) !== pc ? `«${getScore(fullOf(pc)).title}» додано до твоїх творів, уже повністю. Далі заняття вестиме частинами.` : `«${getScore(pc).title}» додано до твоїх творів. Завтра план запропонує зіграти на холодну.`) : null, bad.length ? h("p.soft", `Варто повторити: ${bad.map(([x]) => (x.h || x.q).replace(/[.?:]$/, "").replace(/^./, (c) => c.toLowerCase())).slice(0, 3).join("; ")}.`) : null));
-    put(s.tools, bad.length ? h("button.btn", { onclick: () => { i = bad[0][1]; step(); } }, "Повторити слабке") : null, nx ? h("button.btn", { onclick: () => openLesson(nx.id, exit) }, `Далі: ${nx.title}`) : null, h("button.btn.main", { onclick: exit }, "Готово"));
+    if (only?.length) { const a = only.map((k) => res[k] ?? 0), acc = a.reduce((x, y) => x + y, 0) / a.length, old = S.lessons[id] || {}; track({ did: `lesson:${id}`, blocks: 1 }); save1({ acc: Math.max(old.acc || 0, Math.min(1, (old.acc || 0) + (acc - 0.5) * (a.length / L.steps.length))) }); s.clear(); s.kb.hidden = true;
+      put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", "Відпрацьовано"), h("p", `Пропущене з уроку «${L.title}» тепер зіграно, точність ${pct(acc)}.`))); return put(s.tools, h("button.btn.main", { onclick: () => exit() }, "Готово")); }
+    const graded = res.filter((_, j) => L.steps[j]?.t !== "say"), acc = graded.length ? graded.reduce((a, b) => a + (b ?? 1), 0) / graded.length : 1; const old = S.lessons[id] || {}, same = old.done && dayKey(old.done) === dayKey(); save1({ done: Date.now(), n: (old.n || 0) + (same ? 0 : 1), at: 0, res: [], sk: [], acc: same ? Math.max(old.acc || 0, acc) : acc }); track({ did: `lesson:${id}`, blocks: 1 }); if (sk.length) { owe(S, { id: `lesson:${id}`, kind: "lesson", lesson: id, steps: sk, title: L.title, min: Math.max(2, sk.length * 2) }, hasPiano() ? "time" : "piano"); save(); }
+    s.clear(); s.kb.hidden = true; s.setDots(L.steps.length, L.steps.length); const nx = nextLesson(), pc = L.steps.find((x) => x.addPiece)?.addPiece, bad = L.steps.map((x, j) => [x, j]).filter(([x, j]) => x.t !== "say" && !sk.includes(j) && (res[j] ?? 1) < 0.7);
+    put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", L.theory ? "Тему пройдено" : "Урок пройдено"), h("p", L.theory ? `Правильних відповідей ${pct(acc)}. Тепер вправи питатимуть і про це.` : `Точність уроку ${pct(acc)}.`), pc ? h("p", fullOf(pc) !== pc ? `«${getScore(fullOf(pc)).title}» додано до твоїх творів, уже повністю. Далі заняття вестиме частинами.` : `«${getScore(pc).title}» додано до твоїх творів. Завтра план запропонує зіграти на холодну.`) : null, sk.length ? h("p", "Пропущені вправи чекають на головній у списку «Відпрацювати».") : null, bad.length ? h("p.soft", `Варто повторити: ${bad.map(([x]) => (x.h || x.q).replace(/[.?:]$/, "").replace(/^./, (c) => c.toLowerCase())).slice(0, 3).join("; ")}.`) : null));
+    put(s.tools, bad.length ? h("button.btn", { onclick: () => { i = bad[0][1]; step(); } }, "Повторити слабке") : null, nx ? h("button.btn", { onclick: () => openLesson(nx.id, exit) }, `Далі: ${nx.title}`) : null, h("button.btn.main", { onclick: () => exit() }, "Готово"));
   };
   step();
 }

@@ -1,6 +1,7 @@
 // Збереження на пристрої та спільний прогрес через приватний репозиторій GitHub користувача.
 
 import { fresh, merge, addDay, sane } from "./state.js";
+import { settle } from "./owe.js";
 import { dayKey } from "./srs.js";
 import { copy, isEmpty, shrinks } from "./backup.js";
 
@@ -16,7 +17,7 @@ const subs = new Set(); export const onStore = (f) => { subs.add(f); return () =
 const ping = (why) => { for (const f of [...subs]) f(why); };
 let timer;
 export function save(quiet) { ls.set(KEY, S); if (!quiet) ping("save"); if (sync.on) { clearTimeout(timer); timer = setTimeout(() => push(), 4000); } }
-export function track(patch) { addDay(S, device, patch); save(true); }
+export function track(patch) { if (patch.did) settle(S, patch.did); addDay(S, device, patch); save(true); }
 export function adopt(other) { S = merge(S, other); ls.set(KEY, S); ping("merge"); }
 /** Копія раз на день, ще до першої синхронізації: у ній те, чим закінчився попередній день. */
 export async function copyToday() { const k = dayKey(); if (local.copied === k || isEmpty(S)) return; if (await copy(S, "day")) { local.copied = k; saveLocal(); } }

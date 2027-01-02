@@ -3,7 +3,7 @@ import { h, put, icon, pct, dialog, toast } from "./dom.js";
 import { input, startMidi, startMic, stopMic, midiSupported, onInputChange, setSens } from "../audio/input.js";
 import { audio, awake } from "../audio/sound.js"; import { link, linkSupported, startHost, startGuest, unlink, routeSound } from "../audio/link.js";
 import { track, local, saveLocal } from "../core/store.js";
-import { advice } from "../core/evaluate.js"; import { barNo } from "../core/score.js"; import { noteName, spell } from "../core/theory.js";
+import { advice } from "../core/evaluate.js"; import { judgeCharacter, usualOf } from "../core/character.js"; import { barNo } from "../core/score.js"; import { noteName, spell } from "../core/theory.js";
 import { legend, helpDialog, firstTime } from "./explain.js"; import { onMark } from "./keyboard.js";
 
 let live = null;
@@ -77,10 +77,17 @@ export function tempoCtl(get, set, max = 200) {
   const el = h("label.tempo", h("span.soft.small", "Темп"), inp, out); el.sync = () => { inp.value = get(); out.textContent = get(); }; return el;
 }
 
+/** Характер зіграного: рахуємо один раз і запам'ятовуємо звичну силу людини на цьому пристрої. */
+export function soulOf(rep, score) {
+  if (rep.soul !== undefined) return rep.soul; const id = score?.id; rep.soul = score ? judgeCharacter(id, rep, score, { usual: usualOf(local.loud, id) }) : null;
+  if (rep.soul?.level) { const l = Object.entries({ ...local.loud, [id]: Math.round(rep.soul.level) }); local.loud = Object.fromEntries(l.slice(-20)); saveLocal(); } return rep.soul;
+}
+const soulBox = (c) => h("div.soul", h("h3", `Характер: ${c.w}`), c.items.length ? h("ul", c.items.map((x) => h(`li${x.ok ? ".ok" : ""}`, x.ok ? icon("check") : h("i"), h("span", x.t, h("span.sr", x.ok ? ", вийшло" : ", ще ні"))))) : null, h("p", c.say));
 export function resultCard(rep, { title, extra, score } = {}) {
+  const soul = soulOf(rep, score);
   const tips = advice(rep, score ? { bar: (b) => barNo(score, b), name: (m) => noteName(spell(m, score.keySig?.fifths || 0), local.names) } : {}), name = title || (rep.score >= 0.98 ? "Чисто" : rep.score >= 0.93 ? "Майже чисто" : rep.score >= 0.85 ? "Добре, лишилися дрібниці" : rep.score >= 0.65 ? "Основа є" : "Поки сиро");
   return h("div.res.panel", h("h2", name), h("div.scores", h("div", h("b.num", pct(rep.pitch)), h("span", "правильні ноти")), rep.rhythm !== null ? h("div", h("b.num", pct(rep.rhythm)), h("span", "вчасно")) : null,
-    rep.spreadMs !== undefined && rep.total > 3 ? h("div", h("b.num", `${rep.spreadMs} мс`), h("span", "розкид у ритмі")) : null), tips.length ? h("ul.tips", tips.map((t) => h("li", t))) : null, extra);
+    rep.spreadMs !== undefined && rep.total > 3 ? h("div", h("b.num", `${rep.spreadMs} мс`), h("span", "розкид у ритмі")) : null), tips.length ? h("ul.tips", tips.map((t) => h("li", t))) : null, soul ? soulBox(soul) : null, extra);
 }
 /** Показати результат цілком, коли панель кнопок уже змінила висоту. */
 export const reveal = (el) => requestAnimationFrame(() => el.scrollIntoView({ block: "end" }));

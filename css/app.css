@@ -202,3 +202,8 @@ table.t { border-collapse: collapse; width: 100%; } .t th, .t td { text-align: l
 .parts button { min-width: 40px; min-height: 40px; padding: 0 6px; border: 0; border-radius: 0 0 6px 6px; background: var(--tint); color: var(--ink); font-weight: 600; cursor: pointer; }
 .parts .ok { background: var(--ok); color: var(--sheet); } .parts .cur { outline: 3px solid var(--felt); outline-offset: -3px; }
 @media (max-width: 760px) { .parts { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .parts button { flex: none; } }
+
+.soul { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 10px; } .soul ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; } .soul li { display: flex; align-items: center; gap: 7px; color: var(--soft); } .soul li.ok { color: var(--ok); font-weight: 600; } .soul li svg { width: 18px; height: 18px; } .soul li i { width: 12px; height: 12px; margin: 3px; border: 2px solid currentColor; border-radius: 50%; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.voice { display: block; width: 100%; background: var(--sheet); border-radius: var(--r); } .v-line { fill: none; stroke: var(--right); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; } .v-ok { fill: var(--ok); opacity: .45; } .v-no { fill: var(--bad); opacity: .45; }
+.owed { display: flex; align-items: center; gap: 8px; } .owed .item { flex: 1; min-width: 0; text-align: left; background: none; border: 0; cursor: pointer; }

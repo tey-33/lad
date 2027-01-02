@@ -35,7 +35,8 @@ export async function startMidi() {
     return input.midiNames.length > 0;
   } catch { input.midiState = "denied"; changed(); return false; }
 }
-let pedal = false; const sustained = new Set(), downs = new Set(), taken = new Set();
+/** Останні рухи педалі [{on, t}]: потрібні, щоб не вважати педальну гру уривчастою. */
+export const pedals = []; let pedal = false; const sustained = new Set(), downs = new Set(), taken = new Set();
 /** Озвучити подію MIDI тут: клавіша, відпускання, педаль. */
 export function sound(c, a, b) {
   if (c === 0x90 && b > 0) { sustained.delete(a); note(a, { id: `k${a}`, dur: 0, vel: b / 127 }); }
@@ -49,6 +50,7 @@ export function feed([st, a, b], stamp) {
   const c = st & 0xf0, p = performance.now(), t = heardAt(Math.min(p, Math.max(p - 500, stamp || p))), on = c === 0x90 && b > 0;
   // клавіша-кнопка: не звучить тут і не потрапляє у вправу
   if (on && !downs.size && input.cmd?.(a)) { taken.add(a); return; } if (!on && (c === 0x80 || c === 0x90) && taken.delete(a)) return;
+  if (c === 0xb0 && a === 64 && pedals.at(-1)?.on !== b >= 64) { pedals.push({ on: b >= 64, t }); if (pedals.length > 600) pedals.splice(0, 200); }
   if (!on || ownHere()) sound(c, a, b);
   if (on) { downs.add(a); emit({ type: "on", midi: a, vel: b / 127, t, src: "midi" }); } else if (c === 0x80 || c === 0x90) { downs.delete(a); emit({ type: "off", midi: a, t, src: "midi" }); }
 }

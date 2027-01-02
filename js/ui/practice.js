@@ -1,6 +1,7 @@
 // Робота над твором: вільна гра, підказаний наступний крок, тренер складного місця.
 import { h, put, icon, seg, toast, pct, dialog } from "./dom.js";
-import { stage, tempoCtl, resultCard, doneNotes, closeStage, reveal } from "./stage.js";
+import { wordsOf } from "../core/character.js";
+import { stage, soulOf, tempoCtl, resultCard, doneNotes, closeStage, reveal } from "./stage.js";
 import { Run } from "./run.js";
 import { weakSpot, heatOf, PassageCoach } from "../core/evaluate.js";
 import { review, dayNum } from "../core/srs.js";
@@ -21,7 +22,7 @@ function taskText(t, score, bpm) {
   const all = partsOf(score), many = all.count > 1, u = t.part === null ? null : all[t.part], bars = `такти ${no(t.from)}–${no(t.to)}`;
   const head = t.kind === "join" ? `Разом частини ${all[t.part - 1].n} і ${u.n}, ${bars}` : t.kind === "recall" ? `Пригадаємо частину ${u.n}, ${bars}` : u && many ? `Частина ${u.n} з ${all.count}, ${bars}` : "Уся п'єса";
   const two = u ? u.R && u.L : true, one = u && !two ? HAND[u.R ? "R" : "L"] : null, cap = (x) => x[0].toUpperCase() + x.slice(1);
-  const body = { hand: `${cap(HAND[t.hand])}, без метронома. Застосунок чекає на кожну ноту, тож не поспішай.`, both: `${cap(one || "обидві руки разом")}, без метронома. Застосунок чекає, доки зіграєш кожну ноту.`, tempo: `${cap(one || "обидві руки")} під метроном, темп ${bpm}. Спершу прозвучить відлік.`, join: `Дві вивчені частини без зупинки між ними, темп ${bpm}.`, recall: `Починаємо з того, що вже виходило: так воно закріплюється. Темп ${bpm}.`, whole: `Від початку до кінця, темп ${bpm}. Помилка не привід зупинятися.`, solo: `У справжньому темпі ${bpm}, без підказок і пальців.`, ready: "П'єса готова. Грай для задоволення, а план нагадає, коли її повторити." }[t.kind];
+  const body = { hand: `${cap(HAND[t.hand])}, без метронома. Застосунок чекає на кожну ноту, тож не поспішай.`, both: `${cap(one || "обидві руки разом")}, без метронома. Застосунок чекає, доки зіграєш кожну ноту.`, tempo: `${cap(one || "обидві руки")} під метроном, темп ${bpm}. Спершу прозвучить відлік.`, join: `Дві вивчені частини без зупинки між ними, темп ${bpm}.`, recall: `Починаємо з того, що вже виходило: так воно закріплюється. Темп ${bpm}.`, whole: `Від початку до кінця, темп ${bpm}. Помилка не привід зупинятися.`, solo: `У справжньому темпі ${bpm}, без підказок і пальців.`, ready: wordsOf(score.id) && input.source === "midi" && !(piece(score.id).soul >= 0.8) ? "Ноти готові. Тепер працюємо над характером: після гри застосунок скаже, що ще змінити в дотику й силі." : "П'єса готова. Грай для задоволення, а план нагадає, коли її повторити." }[t.kind];
   return [head, body];
 }
 const GO = (t, was, score) => { const n = t.part === null ? 0 : partsOf(score)[t.part].n; if (t.kind === "whole") return was?.kind === "whole" ? "Далі: трохи швидше" : "Далі: уся п'єса"; if (t.kind === "solo") return "Далі: без підказок"; if (t.kind === "join") return "Далі: дві частини разом"; if (was && (was.part !== t.part || was.kind === "join" || was.kind === "recall")) return `Далі: частина ${n}`; return { hand: t.hand === "L" ? "Далі: ліва рука" : "Далі: права рука", both: "Далі: обидві руки", tempo: was?.kind === "tempo" ? "Далі: швидше" : "Далі: під метроном" }[t.kind]; };
@@ -51,7 +52,7 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
     const say = (t, c = "") => { info.textContent = t; info.className = `msg ${c}`; };
     const drawGuide = () => {
       const p = piece(id), [head, body] = free ? ["Вільна гра", `${st.from || st.to < last ? `Такти ${no(st.from)}–${no(st.to)}` : "Уся п'єса"}, ${HAND[st.hand]}. Зроблене зарахується частинам, які ввійшли в уривок.`] : taskText(task, score, st.bpm);
-      put(guide, h("div.stack", { style: { gap: "4px" } }, h("h2", head), h("p", body), score.moved ? h("p.soft.small", "Ноти, для яких на твоєму інструменті немає клавіш, перенесено на октаву.") : null),
+      put(guide, h("div.stack", { style: { gap: "4px" } }, h("h2", head), h("p", body), wordsOf(id) && (free ? st.mode === "tempo" : ["tempo", "join", "recall", "whole", "solo", "ready"].includes(task.kind)) ? h("p.soft", `Характер: ${wordsOf(id)}. «Приклад» так і грає.`) : null, score.moved ? h("p.soft.small", "Ноти, для яких на твоєму інструменті немає клавіш, перенесено на октаву.") : null),
         free ? h("button.btn", { onclick: () => { take(find()); main(); } }, "Повернутися до порядку") : null,
         units.count > 1 ? h("div.parts", { role: "group", "aria-label": "Частини твору" }, units.filter((u) => u.same === undefined).map((u) => { const ok = partDone(score, p, u), cur = !free && task.part === u.i; return h(`button${ok ? ".ok" : ""}${cur ? ".cur" : ""}`, { "aria-label": `Частина ${u.n}, такти ${no(u.from)}–${no(u.to)}${ok ? ", вивчено" : ""}`, "aria-current": cur ? "step" : null, onclick: () => { if (run.state !== "idle") return; take(stepOf(score, piece(id), u)); main(); } }, String(u.n)); })) : null);
       const strip = guide.querySelector(".parts"), cur = strip?.querySelector(".cur"); if (cur) strip.scrollLeft = cur.offsetLeft - strip.offsetLeft - 90;
@@ -71,6 +72,7 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
       p.weak = w ? { from: w.from, to: w.to, hand: st.hand, a: no(w.from), b: no(w.to) } : whole || (p.weak && st.from <= p.weak.from && st.to >= p.weak.to) ? null : p.weak;
       Object.assign(p, record(score, p, rep, { hand: k, from: st.from, to: st.to, bpm: st.bpm, today, kind: was?.kind }));
       if (whole) { p[k] = Math.max(p[k] || 0, rep.score); if (rep.mode === "tempo" && k === "both") { if (passed(rep)) p.tempo = Math.max(p.tempo || 0, st.bpm / score.tempo); if (passed(rep) && rep.score >= 0.88 && st.bpm >= score.tempo * 0.95 && st.hints === 0) p.solo = true; if (st.hints === 0) nudge(S, "play", meta.level, rep.score * Math.min(1, st.bpm / score.tempo)); } }
+      const soul = soulOf(rep, score); if (soul && whole && k === "both" && !soul.flat) p.soul = Math.max(p.soul || 0, soul.score);
       p.last = Date.now(); if (whole && k === "both" && !p.card && rep.score > 0.6) p.card = review(null, 2);
       patchPiece(id, p); track({ did: `piece:${id}` }); played = true;
       if (units.count > 1 && p.got === p.of && !p.card) { p.card = review(null, 2); patchPiece(id, { card: p.card }); }

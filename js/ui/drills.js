@@ -20,7 +20,7 @@ import { S, save, track, local, keepPlay } from "../core/store.js";
 import { listen, expect, input, muteFor, hasPiano, pc } from "../audio/input.js";
 import { audio, heard, click, note, sequence, load, hush } from "../audio/sound.js";
 import { getScore, metaOf } from "./repo.js";
-import { touchDrill } from "./touch.js";
+import { touchDrill } from "./touch.js"; import { singDrill } from "./sing.js"; import { owe } from "../core/owe.js";
 import { jamTask, tradeDrill, symbolDrill, jazzEarDrill, techDrill } from "./jazz.js";
 
 export const lvl = (k, d = 1.5) => Math.max(1, Math.min(8, Math.round(skill(S, k) ?? d)));
@@ -150,14 +150,14 @@ export function mentalTask(s, { piece, from = 0, to } = {}, done) {
 const dayTurn = () => new Date().getDate();
 
 /* ---------- Окремий запуск із підсумком ---------- */
-const DR = { notes: ["Ноти на швидкість", notesDrill], rhythm: ["Ритм", rhythmDrill], ear: ["Слух", earDrill], chords: ["Акорди", chordDrill], sight: ["Читання з листа", sightDrill], mental: ["Гра подумки", mentalTask], jam: ["Джем", (s, o, d) => jamTask(s, { skip: true, ...o }, d)], comp: ["Акомпанемент", (s, o, d) => jamTask(s, { mode: "comp", form: "two5", ...o }, d)], trade: ["Перекличка", tradeDrill], symbols: ["Знаки акордів", symbolDrill], jear: ["Джазовий слух", jazzEarDrill], tech: ["Гами й вправи", techDrill], touch: ["Дотик", touchDrill] };
+const DR = { notes: ["Ноти на швидкість", notesDrill], rhythm: ["Ритм", rhythmDrill], ear: ["Слух", earDrill], chords: ["Акорди", chordDrill], sight: ["Читання з листа", sightDrill], mental: ["Гра подумки", mentalTask], jam: ["Джем", (s, o, d) => jamTask(s, { skip: true, ...o }, d)], comp: ["Акомпанемент", (s, o, d) => jamTask(s, { mode: "comp", form: "two5", ...o }, d)], trade: ["Перекличка", tradeDrill], symbols: ["Знаки акордів", symbolDrill], jear: ["Джазовий слух", jazzEarDrill], tech: ["Гами й вправи", techDrill], touch: ["Дотик", touchDrill], sing: ["Спів на слух", singDrill] };
 export function openDrill(kind, opt, exit) {
   const [title, fn] = DR[kind], s = stage({ title, exit, dots: 1 }); if (["mental", "jam", "comp", "trade", "tech"].includes(kind)) s.dots.hidden = true;
   const did = opt?.piece ? `mental:${opt.piece}` : kind, whole = ["mental", "jam", "comp", "tech"].includes(kind), n = opt?.n || 0; let counted = false;
   // вправу, яку вже досить пограли, зараховуємо одразу: вихід хрестиком її не скасовує
   s.credit = () => { if (!counted) { counted = true; track({ did, blocks: 1 }); } };
   const part = () => { if (whole) return {}; const p = partOf(S, kind), q = p && p.n === n ? p : null; return { part: { i: q?.i, sum: q?.sum, keep: (i, sum) => { keepPart(S, kind, { i, sum, n }); save(true); } } }; };
-  const run = () => fn(s, { ...opt, ...part() }, (r) => { const nd = lessonById[s.need]; dropPart(S, kind); s.credit(); s.clear(); s.kb.hidden = true; put(s.body, h("div.mid.panel.stack", { style: { "max-width": "560px" } }, h("h2", r.acc >= 0.9 ? "Дуже чисто" : r.acc >= 0.7 ? "Добре попрацював" : "Складно, і це нормально"), h("p", r.text), h("p.soft", r.acc >= 0.9 ? "Наступного разу завдання будуть трохи складніші." : r.acc >= 0.7 ? "Складність у самий раз: вчимося там, де виходить не все." : "Наступного разу почнемо з легшого."), nd ? h("p", `Щоб відкрити складніші завдання, пройди ${nd.theory ? "тему" : "урок"} «${nd.title}».`) : null)); put(s.tools, nd ? h("button.btn", { onclick: () => openLesson(nd.id, exit) }, nd.theory ? "Вивчити тему" : "Відкрити урок") : null, h("button.btn", { onclick: run }, "Ще раз"), h("button.btn.main", { onclick: exit }, "Готово")); });
+  const run = () => fn(s, { ...opt, ...part() }, (r) => { if (r.skip) { dropPart(S, kind); owe(S, { id: did, kind, title, min: 4 }, r.need); save(); return exit("skip"); } const nd = lessonById[s.need]; dropPart(S, kind); s.credit(); s.clear(); s.kb.hidden = true; put(s.body, h("div.mid.panel.stack", { style: { "max-width": "560px" } }, h("h2", r.acc >= 0.9 ? "Дуже чисто" : r.acc >= 0.7 ? "Добре попрацював" : "Складно, і це нормально"), h("p", r.text), h("p.soft", r.acc >= 0.9 ? "Наступного разу завдання будуть трохи складніші." : r.acc >= 0.7 ? "Складність у самий раз: вчимося там, де виходить не все." : "Наступного разу почнемо з легшого."), nd ? h("p", `Щоб відкрити складніші завдання, пройди ${nd.theory ? "тему" : "урок"} «${nd.title}».`) : null)); put(s.tools, nd ? h("button.btn", { onclick: () => openLesson(nd.id, exit) }, nd.theory ? "Вивчити тему" : "Відкрити урок") : null, h("button.btn", { onclick: run }, "Ще раз"), h("button.btn.main", { onclick: exit }, "Готово")); });
   run();
 }
 export { parsePitch, parseScore, sourceDialog, plural };

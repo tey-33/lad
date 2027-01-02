@@ -11,7 +11,8 @@ import { link } from "../audio/link.js";
 import { audio, heard, note, click, hush, load } from "../audio/sound.js";
 import { playBand } from "../audio/band.js";
 import { bandFor } from "../core/jazz.js";
-import { listen, expect, input, muteFor, unmute, onInputChange } from "../audio/input.js";
+import { shape } from "../core/character.js";
+import { pedals, listen, expect, input, muteFor, unmute, onInputChange } from "../audio/input.js";
 import { local, saveLocal, keepPlay } from "../core/store.js";
 
 /** Поправка на сталу затримку звуку цього пристрою: окремо для кожного способу гри. Мікрофон має власну. */
@@ -84,7 +85,7 @@ export class Run {
   demo(bpm, done) {
     this.stop(); this.wipe(); this.state = "demo"; const ctx = audio(), sel = select(this.o.score, this.o), k = 60 / bpm / Q, t0 = ctx.currentTime + 0.25, len = (sel.end - sel.t0) * k;
     muteFor(len + 0.5); this.band(t0, k, true);
-    for (const st of sel.steps) for (const n of st.notes) { const at = t0 + (st.t - sel.t0) * k; note(n.midi, { at, dur: n.d * k * 0.96, vel: n.hand === "L" ? 0.5 : 0.72 }); this.later(() => { this.kb.ensure([n.midi]); this.kb.mark(n.midi, n.hand === "L" ? "hL" : "hR"); }, at - ctx.currentTime); this.later(() => this.kb.mark(n.midi, null), at - ctx.currentTime + n.d * k * 0.9); }
+    for (const st of sel.steps) for (const n of st.notes) { const at = t0 + (st.t - sel.t0) * k; const z = shape(this.o.score.id, this.o.score, n, st.bar, st.t), short = this.o.score.art === "sta" ? 0.45 : z.len; note(n.midi, { at, dur: n.d * k * short, vel: z.vel }); this.later(() => { this.kb.ensure([n.midi]); this.kb.mark(n.midi, n.hand === "L" ? "hL" : "hR"); }, at - ctx.currentTime); this.later(() => this.kb.mark(n.midi, null), at - ctx.currentTime + n.d * k * 0.9); }
     this.anim(t0, sel, k, () => { this.stop("keep"); done?.(); });
   }
   anim(t0, sel, k, end) { const f = () => { const t = (heard() - t0) / k + sel.t0; if (t >= sel.t0 - 20) this.cursorTo(Math.min(t, sel.end - 1), false); if (t >= sel.end) return end(); this.raf = requestAnimationFrame(f); }; this.raf = requestAnimationFrame(f); // коли вкладка у тлі, кадри зупиняються
@@ -139,7 +140,7 @@ export class Run {
     if (beats || this.hasBand) learnLag(rep, lag); this.record(rep, uniq, offs, lag);
     this.tape = uniq.filter((p) => p.t > -0.5).map((p) => { const off = mic ? null : offs.find((o) => o.midi === p.midi && o.t > p.t), w = this.sel.steps.flatMap((st) => st.notes.filter((n) => n.midi === p.midi).map((n) => [Math.abs(at(st) - p.t), n.d * this.k])).sort((a, b) => a[0] - b[0])[0]; return { midi: p.midi, t: p.t, d: Math.max(0.1, off ? off.t - p.t : w && w[0] < 0.4 ? w[1] : 0.4), v: p.vel ?? 0.7 }; });
     // сила й відпускання клавіш достовірні лише з кабелю
-    if (this.played.length && this.played.every((p) => p.src === "midi")) { rep.cable = true; for (const n of rep.notes) if (n.vel) n.vel = Math.round(n.vel * 127); }
+    if (this.played.length && this.played.every((p) => p.src === "midi")) { rep.cable = true; rep.from = this.sel.t0; rep.pedal = []; for (const p of pedals) { const t = p.t - this.t0 - lag, l = rep.pedal.at(-1); if (p.on) rep.pedal.push([t, Infinity]); else if (l) l[1] = t; } for (const n of rep.notes) if (n.vel) n.vel = Math.round(n.vel * 127); }
     this.stop("keep"); this.review(rep); this.cb.done?.(rep);
   }
   record(rep, played, offs, lag = 0) { if (!played.length) return; const s = this.o.score; keepPlay(packPlay({ sel: this.sel, played, offs, bpm: rep.mode === "tempo" ? this.bpm : 0, mode: rep.mode, source: input.source, way: link.state === "on" ? link.way : null, lag, rep, id: s.id, title: s.title })); }

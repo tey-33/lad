@@ -33,7 +33,7 @@ const jazzDrill = (n, now, shift = 0) => { const c = JZ.filter((x) => n >= x[1])
  * opts: {minutes, lessons: один шлях [{id,unit,title,jazz}], goal: jazz|classic, jazzDone: скільки джазових уроків уже позаду,
  *        tech: {cfg,title,why} гама на сьогодні або null, touch: чи грають через кабель (тоді раз на три дні замість гам дотик), check: {id,title,short} тема самоперевірки або null, pieces:{id:{title,level,tag}}, test: чи починати з діагностики, now}
  */
-export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic", jazzDone, tech = null, theory = null, touch = false, check = null, pieces = {}, test = false, now = Date.now() } = {}) {
+export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic", jazzDone, tech = null, theory = null, touch = false, sing = false, owed = null, check = null, pieces = {}, test = false, now = Date.now() } = {}) {
   const out = [], today = dayKey(now); let left = minutes;
   const did = new Set(daySum(state, today).did);
   const push = (b, must) => { if (out.some((x) => x.id === b.id)) return; if (!must && left < b.min * 0.7) return; out.push({ ...b, done: did.has(b.id) }); left -= b.min; };
@@ -68,6 +68,9 @@ export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic",
   // Теорія: одна коротка тема на день, щоб вправи далі питали вже про знайоме. У короткому занятті через день.
   const th = theory && !test && !song && (!short || odd || !next); if (th) push({ id: `lesson:${theory.id}`, kind: "lesson", lesson: theory.id, theory: true, title: theory.title, why: theory.again ? "Теорія. Минулого разу було важко, тож повторимо." : `Теорія. ${theory.about}`, min: 4 }, true);
 
+  // Відкладене: одне давнє на день, щойно є час
+  if (owed && !test && !short && !did.has("test")) push({ ...owed, owed: true });
+
   // Між уроками обидва боки лишаються в пальцях: коли урок з основ, поруч джазова вправа; гами через день, у довгому занятті щодня
   const nj = jazzDone ?? lessons.filter((l) => l.jazz && state.lessons[l.id]?.done).length, jb = goal === "jazz" && nj > 0 && !(next?.jazz && !hold) ? { ...jazzDrill(nj, now), jazz: true } : null, tb = touch && dayNum(now) % 3 === 0 ? { id: "touch", kind: "touch", title: "Дотик", why: "Гучність і зв'язність: через кабель їх можна виміряти.", min: 4 } : tech ? { id: "tech", kind: "tech", tech: tech.cfg, title: tech.title, why: tech.why, min: 4 } : null, long = minutes >= 35;
   // Самоперевірка раз на кілька днів: те, чого застосунок не бачить. У середньому занятті вона стає замість вправи
@@ -81,7 +84,8 @@ export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic",
   if (work) push({ id: `piece:${work[0]}`, kind: "piece", piece: work[0], title: pieces[work[0]].title, why: work[1].weak ? "Продовжимо з найслабшого місця." : work[1].of > 1 && work[1].got < work[1].of ? `Вивчено частин: ${work[1].got} з ${work[1].of}. Беремо наступний крок.` : "Працюємо уривками, потім разом.", min: 7 });
 
   // 5. Найслабша навичка, далі друга за слабкістю
-  const drills = measured.map((k) => ({ id: DRILL[k].kind, ...DRILL[k], why: state.skills[k] ? val(k) <= low + 0.01 || !/найслабше/.test(DRILL[k].why) ? DRILL[k].why : `${SKILL_UA[k]}: підтягуємо по черзі.` : `${SKILL_UA[k]}: ще не вимірювали.` }));
+  const voice = { id: "sing", kind: "sing", title: "Спів на слух", why: "Почути й заспівати: так слух росте найшвидше.", min: 4 };
+  const drills = measured.map((k) => k === "ear" && sing && (did.has("sing") || (dayNum(now) % 2 === 0 && !did.has("ear"))) ? voice : ({ id: DRILL[k].kind, ...DRILL[k], why: state.skills[k] ? val(k) <= low + 0.01 || !/найслабше/.test(DRILL[k].why) ? DRILL[k].why : `${SKILL_UA[k]}: підтягуємо по черзі.` : `${SKILL_UA[k]}: ще не вимірювали.` }));
   if (long && todo[1] && !rev && !test) push(lesson(todo[1], "Ще один крок, бо часу сьогодні більше."));
   push(drills[0]);
   // 6. Новий аркуш щодня: читання з листа росте лише від нових нот

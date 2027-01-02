@@ -13,7 +13,8 @@ import { pieceMap, adoptAll } from "./repo.js";
 import { TOPICS, topicById } from "../content/selfcheck.js";
 import { nextCheck } from "../core/selfcheck.js";
 import { openCheck } from "./selfcheck.js";
-import { hasPiano } from "../audio/input.js";
+import { hasPiano, input } from "../audio/input.js";
+import { owe, debts, needOf, canNow, oldest, NEED } from "../core/owe.js";
 import { stage, sourceDialog } from "./stage.js";
 import { openLesson } from "./lesson.js";
 import { openPiece } from "./practice.js";
@@ -27,7 +28,15 @@ const home = () => { if (location.hash === "#/") dispatchEvent(new HashChangeEve
 
 /** Гама з переліку поточного грейду. */
 const tech = () => { const t = techNow(); return t && { cfg: { kind: t.kind, key: t.key, hand: t.hand }, title: techTitle(t.kind, t.key), why: `${HANDS[t.hand]}. ${GRADES[t.grade].name} просить темп ${t.bpm}.` }; };
-function opts() { adoptAll(); const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
+/** Одне відкладене завдання на сьогодні: те, для чого зараз є змога. */
+function owedNow() { const d = oldest(S); if (!d || (d.need === "cable" && !local.cable) || (d.need === "mic" && pref("sing", true) === false)) return null; return { ...d.b, min: d.b.min || 4, why: "Раніше це було пропущено, тож надолужимо." }; }
+const have = () => ({ piano: hasPiano(), cable: input.source === "midi" }), needs = (b) => needOf(b, lessonById[b.lesson]);
+/** Список «Відпрацювати»: що пропущено й чи можна зробити це зараз. */
+export const debtList = () => debts(S).filter((d) => (!d.b.lesson || lessonById[d.b.lesson]) && (!d.b.piece || pieceMap()[d.b.piece])).map((d) => ({ ...d, now: canNow(d, have()), text: NEED[d.need] }));
+/** Завдання сьогоднішнього плану, яким потрібен інструмент, а його зараз немає. */
+export const noPianoLeft = () => (hasPiano() ? [] : planToday().blocks.filter((b) => !b.done && !b.skip && ["piano", "cable"].includes(needs(b))));
+export function skipPiano() { for (const b of noPianoLeft()) skip(b.id); }
+function opts() { adoptAll(); const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, sing: pref("sing", true) !== false, owed: owedNow(), check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
 
 /** Твір уже грали сьогодні: перевірка «без розігріву» нічого б не показала, тож вона чекає до завтра. */
 const warm = (b) => b.kind === "cold" && dayKey(S.pieces[b.piece]?.last || 0) === dayKey();
@@ -43,29 +52,31 @@ export function planToday() {
   const blocks = v.blocks.filter((b) => (!b.piece || o.pieces[b.piece]) && (!b.lesson || lessonById[b.lesson]) && (!b.topic || topicById[b.topic])).map((b) => ({ ...b, done: did.has(b.id), skip: !did.has(b.id) && (v.skip.includes(b.id) || warm(b)) }));
   return { blocks, cur: blocks.findIndex((b) => !b.done && !b.skip), left: blocks.filter((b) => !b.done && !b.skip).reduce((a, b) => a + b.min, 0), started: blocks.some((b) => b.done) };
 }
-const skip = (id) => { const v = S.prefs[slot()].v; keep({ ...v, skip: [...v.skip, id] }); };
+/** Пропущене не зникає: воно чекає у списку «Відпрацювати». Картки й тренажери план і так дає щодня. */
+function skip(id) { const v = S.prefs[slot()].v, b = v.blocks.find((x) => x.id === id), n = b && needs(b); if (b && (n || ["lesson", "self"].includes(b.kind))) owe(S, b, n && !canNow({ need: n }, have()) ? n : "time"); keep({ ...v, skip: [...new Set([...v.skip, id])] }); }
 
-export const canExtra = () => !!extraBlock(S, planToday().blocks, opts());
-export function startExtra() { const b = extraBlock(S, planToday().blocks, opts()); if (!b) return home(); const v = S.prefs[slot()].v; keep({ ...v, blocks: [...v.blocks, b] }); launch(b); }
+const debtNow = () => debtList().find((d) => d.now && d.need !== "time" && !planToday().blocks.some((b) => b.id === d.b.id && b.done));
+export const canExtra = () => !!debtNow() || !!extraBlock(S, planToday().blocks, opts());
+export function startExtra() { const d = debtNow(); if (d) return launch(d.b); const b = extraBlock(S, planToday().blocks, opts()); if (!b) return home(); const v = S.prefs[slot()].v; keep({ ...v, blocks: [...v.blocks, b] }); launch(b); }
 export function startSession() { const p = planToday(); p.cur < 0 ? finish() : launch(p.blocks[p.cur]); }
 
 /** Відкрити завдання плану; після нього заняття веде далі. Вихід хрестиком до завершення повертає на головну. */
 export function launch(b) {
-  const need = ["piece", "cold", "sight", "tech", "touch"].includes(b.kind) && !hasPiano(), exit = () => after(b.id);
+  const need = ["piece", "cold", "sight", "tech", "touch"].includes(b.kind) && !hasPiano(), exit = (how) => after(b.id, how);
   const go = () => {
-    if (b.kind === "test") return openAssessment(exit, { plan: true }); if (b.kind === "lesson") return openLesson(b.lesson, exit);
+    if (b.kind === "test") return openAssessment(exit, { plan: true }); if (b.kind === "lesson") return openLesson(b.lesson, exit, { only: b.steps });
     if (b.kind === "piece") return openPiece(b.piece, { exit, plan: b.min }); if (b.kind === "cold") return openPiece(b.piece, { cold: true, exit }); if (b.kind === "self") return openCheck(b.topic, exit);
     openDrill(b.kind, b.kind === "tech" ? b.tech : b.kind === "mental" && b.piece ? { piece: b.piece } : { n: b.kind === "sight" ? 2 : undefined }, exit);
   };
   if (need && !local.asked) { local.asked = true; saveLocal(); return sourceDialog(go); } go();
 }
-function after(id) { const p = planToday(), b = p.blocks.find((x) => x.id === id); if (!b?.done) return home(); p.cur < 0 ? finish() : between(b); }
+function after(id, how) { const p = planToday(), b = p.blocks.find((x) => x.id === id); if (how === "skip" && b) { skip(id); return between(null); } if (!b?.done) return home(); p.cur < 0 ? finish() : between(b); }
 
 function between(prev) {
   const p = planToday(), b = p.blocks[p.cur]; if (!b) return finish();
   const s = stage({ title: "Заняття", exit: home, dots: p.blocks.length, pos: p.cur }); s.kb.hidden = true;
   put(s.dots, p.blocks.map((x, i) => h(`i${x.done ? ".d" : i === p.cur ? ".c" : ""}`)));
-  put(s.body, h("div.mid.stack.lg", { style: { "max-width": "600px" } }, prev ? h("p.soft", `Зроблено: ${prev.title}.`) : null, h("h2.big-q", b.title), h("p", b.why), h("p.soft", `${b.min} хв. Усього лишилося ${p.left} ${plural(p.left, "хвилина", "хвилини", "хвилин")}.`)));
+  put(s.body, h("div.mid.stack.lg", { style: { "max-width": "600px" } }, prev ? h("p.soft", `Зроблено: ${prev.title}.`) : null, h("h2.big-q", b.title), h("p", b.why), needs(b) && !canNow({ need: needs(b) }, have()) ? h("p.soft", `${{ piano: "Немає піаніно поруч?", cable: "Немає кабелю поруч?" }[needs(b)]} Пропусти: завдання чекатиме на головній у списку «Відпрацювати».`) : null, h("p.soft", `${b.min} хв. Усього лишилося ${p.left} ${plural(p.left, "хвилина", "хвилини", "хвилин")}.`)));
   put(s.tools, h("button.btn.quiet", { onclick: () => { skip(b.id); between(null); } }, "Пропустити"), h("button.btn.main", { onclick: () => launch(b) }, icon("play"), "Почати"));
 }
 

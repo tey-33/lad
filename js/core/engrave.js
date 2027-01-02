@@ -33,10 +33,10 @@ export function engrave(score, { width = 900, scale = 1, hand = "both", from = 0
   const bars = [];
   for (let b = from; b <= to; b++) {
     const bar = score.bars[b], ticks = new Map();
-    for (const h of hands) for (const ev of score.hands[h]) if (ev.bar === b) {
-      const acc = ev.notes.some((n) => n.alter !== keyAlter(n.step, fifths)) ? 12.5 : 0;
+    for (const h of hands) { const st = {}; for (const ev of score.hands[h]) if (ev.bar === b) { // бекар після дієза в тому самому такті теж потребує місця
+      let acc = 0; for (const n of ev.notes) { const d = diatonic(n); if ((st[d] ?? keyAlter(n.step, fifths)) !== n.alter && !n.cont) { acc = 12.5; st[d] = n.alter; } }
       ticks.set(Math.round(ev.t), Math.max(ticks.get(Math.round(ev.t)) || 0, acc));
-    }
+    } }
     const here = (score.chg || []).filter((c) => c.bar === b); for (const c of here) ticks.set(Math.round(c.t), ticks.get(Math.round(c.t)) || 0);
     const ts = [...ticks.keys()].sort((a, c) => a - c); let x = 0, chEnd = 0; const rel = {};
     ts.forEach((t, i) => { x += ticks.get(t); const c = here.find((q) => Math.round(q.t) === t); if (c) { x = Math.max(x, chEnd); chEnd = x + chW(c); } rel[t] = x; const gap = (ts[i + 1] ?? bar.t + bar.len) - t; x += Math.max(15, 27 * (gap / Q) ** 0.62); });
@@ -145,12 +145,14 @@ export function engrave(score, { width = 900, scale = 1, hand = "both", from = 0
           out.push(`<path class="stem" d="M${f1(sx)} ${f1(yA)}V${f1(tip)}"/>`);
           if (!inf.beamed && /[esx]/.test(base)) out.push(glyph(up ? (base === "e" ? G.flagU8 : G.flagU16) : base === "e" ? G.flagD8 : G.flagD16, sx - 0.6, tip, "flag"));
         }
+        const dotUp = score.art === "sta" && !up, dotDn = score.art === "sta" && up;
+        if (score.art === "sta") { const d = up ? loD : hiD, on = (d - TOP[h]) % 2 === 0, yy = yOf(h, d, oy) + (up ? 1 : -1) * (on ? 15 : 11); out.push(`<circle class="dot" cx="${f1(x + hw / 2)}" cy="${f1(yy)}" r="2"/>`); }
         if (fingers) {
           const fs = ev.notes.filter((n) => n.finger).map((n) => n.finger);
           if (fs.length) {
             const above = h === "R";
             fs.sort((a, b) => (above ? b - a : a - b));
-            const topY = above ? Math.min(yOf(h, hiD, oy) - 11, up && inf.end !== undefined ? inf.end - 8 : 1e9, oy + yTop[h] - 7) : Math.max(yOf(h, loD, oy) + 18, !up && inf.end !== undefined ? inf.end + 15 : -1e9, oy + yTop[h] + 4 * S + 15);
+            const topY = above ? Math.min(yOf(h, hiD, oy) - (dotUp ? 22 : 11), up && inf.end !== undefined ? inf.end - 8 : 1e9, oy + yTop[h] - 7) : Math.max(yOf(h, loD, oy) + (dotDn ? 30 : 18), !up && inf.end !== undefined ? inf.end + 15 : -1e9, oy + yTop[h] + 4 * S + 15);
             fs.forEach((f, i) => out.push(`<text class="fing" x="${f1(x + hw / 2)}" y="${f1(topY + (above ? -1 : 1) * i * 11)}">${f}</text>`));
           }
         }

@@ -166,7 +166,7 @@ export function advice(rep, { bar = (b) => b + 1, name = null } = {}) {
   }
   if (Math.abs(rep.apartMs || 0) > 60) say(`Руки натискають не разом: ліва ${rep.apartMs > 0 ? "запізнюється" : "поспішає"}. Зіграй повільно й слухай, щоб дві ноти звучали як одна.`);
   if (rep.short !== null && rep.short > 0.4) say("Довгі ноти відпускаєш зарано. Тримай клавішу до наступної.");
-  const bal = rep.cable ? balanceTip(rep.notes) : null; if (bal) say(bal);
+  const bal = rep.cable && !rep.soul ? balanceTip(rep.notes) : null; if (bal) say(bal);
   return out.slice(0, 2);
 }
 

@@ -9,7 +9,7 @@ const KINDS = Object.keys(TOUCH), NEED = 3;
 export function touchDrill(s, { kinds, part } = {}, done) {
   const day = Math.floor(Date.now() / 864e5), list = kinds || [0, 1, 2].map((k) => KINDS[(day * 3 + k) % KINDS.length]); let i = part?.i || 0, sum = part?.sum || 0;
   const noCable = () => { s.clear(); s.kb.hidden = true; put(s.body, h("div.mid.stack.lg", { style: { "max-width": "600px" } }, h("h2", "Тут потрібен кабель"), h("p", "Силу натиску й мить, коли відпускаєш клавішу, інструмент передає лише через USB (MIDI). Мікрофон цього надійно не чує."), h("p", "Без кабелю те саме можна перевірити на слух: ", h("a", { href: "#/self/touch" }, "зв'язно й уривчасто"), ", ", h("a", { href: "#/self/phrase" }, "гучність і дихання"), ".")));
-    put(s.tools, h("button.btn", { onclick: () => done({ acc: 0.8, text: "Сьогодні без вимірювання дотику." }) }, "Пропустити"), h("button.btn.main", { onclick: () => sourceDialog(() => input.source === "midi" && step()) }, "Під'єднати")); };
+    put(s.tools, h("button.btn", { onclick: () => done({ skip: true, need: "cable" }) }, "Пропустити"), h("button.btn.main", { onclick: () => sourceDialog(() => input.source === "midi" && step()) }, "Під'єднати")); };
   const step = () => {
     if (input.source !== "midi") return noCable(); if (i >= list.length) return done({ acc: sum / list.length, text: `Вправ: ${list.length}. Середній результат ${pct(sum / list.length)}.` });
     s.clear(); s.help("touch"); const k = list[i], T = TOUCH[k], score = touchScore(k), info = h("p.msg", T.p), paper = h("div.paper"), out = h("div"); let bpm = T.bpm, best = 0, tries = 0; s.setDots(list.length, i);

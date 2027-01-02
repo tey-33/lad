@@ -14,7 +14,12 @@ export const TOUCH = {
   cresc: { t: "Хвиля", h: "Угору голоснішай, униз стихай", p: "Розподіли силу: найгучніша нота лише вгорі.", def: { R: LONG }, bpm: 66 },
   balance: { t: "Дві руки", h: "Мелодія справа, тихий супровід зліва", p: "Уяви, що права співає, а ліва підказує пошепки.", def: { R: UP, L: "C3h G | C3h G | C3w" }, bpm: 72 },
 };
-export const touchScore = (k) => parseScore({ id: `touch-${k}`, title: TOUCH[k].t, tempo: TOUCH[k].bpm, ...TOUCH[k].def });
+export const touchScore = (k) => { const s = parseScore({ id: `touch-${k}`, title: TOUCH[k].t, tempo: TOUCH[k].bpm, ...TOUCH[k].def }); if (k === "stacc") s.art = "sta"; return s; };
+/** Дотик у гамі. art: sta уривчаста, інакше зв'язна. {ok, text} або null, якщо даних мало. */
+export function touchOfScale(ns, art) {
+  const l = links(ns.filter((n) => n.state !== "missed")); if (l.length < 6) return null; const bad = l.filter((x) => (art === "sta" ? x.r > 0.62 : x.gap > 0.045)).length, ok = bad / l.length <= (art === "sta" ? 0.2 : 0.35);
+  return { ok, text: ok ? "" : art === "sta" ? `Задовгі ноти: ${bad} з ${l.length}. Торкнись і одразу відпусти, темп не міняй.` : `Між нотами дірки: ${bad} з ${l.length}. Гама має литися, тримай клавішу до наступної.` };
+}
 
 /** Пари сусідніх нот однієї руки: яку частину відстані до наступної ноти клавішу тримали. */
 export function links(ns) {

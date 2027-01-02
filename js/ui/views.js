@@ -1,7 +1,7 @@
 // Сторінки: сьогодні, курс, твори, тренажери, прогрес, налаштування, метод.
 import { h, put, icon, seg, dialog, toast, pct, plural } from "./dom.js";
 import { S, save, local, saveLocal, sync, connect, disconnect, push, reset, restore, exportText, importText, device } from "../core/store.js";
-import { pieceStage, teacherNote } from "../core/plan.js";
+import { pieceStage, teacherNote, begun } from "../core/plan.js";
 import { daySum, dayCounts, streakInfo, SKILLS, SKILL_UA, skill } from "../core/state.js";
 import { dayKey, DAY, isDue } from "../core/srs.js";
 import { summary } from "../core/assess.js";
@@ -102,8 +102,8 @@ export function theoryPage(el) {
 const bars = (n) => h("span.stars", { role: "img", "aria-label": `складність ${n} з 8` }, Array.from({ length: 8 }, (_, i) => h(`i${i < n ? ".f" : ""}`)));
 const STG = { new: "Ще не починав", parts: "Вчу частинами", hands: "Вчу руками окремо", tempo: "Піднімаю темп", solo: "Лишилось без підказок", ready: "Готово" };
 export function library(el) {
-  adoptAll(); const every = allPieces().sort((a, b) => a.level - b.level), tag = local.tag || "all", all = every.filter((p) => tag === "all" || p.tag === tag || S.pieces[p.id]?.on), mine = all.filter((p) => S.pieces[p.id]?.on), rest = all.filter((p) => !S.pieces[p.id]?.on);
-  const row = (p) => { const x = S.pieces[p.id]; return h("li", h("a.item", { href: `#/piece/${p.id}` }, h("div", h("b", p.title), h("span.soft", x?.on ? `${p.by.replace(/\.$/, "")}. ${STG[pieceStage(x)]}${pieceStage(x) === "parts" ? `: ${x.got} з ${x.of}` : ""}${x.card && isDue(x.card) ? ". Час перевірити на холодну" : ""}` : p.by)), bars(p.level)), null); };
+  adoptAll(); const every = allPieces().sort((a, b) => a.level - b.level), tag = local.tag || "all", all = every.filter((p) => tag === "all" || p.tag === tag || begun(S.pieces[p.id])), mine = all.filter((p) => begun(S.pieces[p.id])), rest = all.filter((p) => !begun(S.pieces[p.id]));
+  const row = (p) => { const x = S.pieces[p.id]; return h("li", h("a.item", { href: `#/piece/${p.id}` }, h("div", h("b", p.title), h("span.soft", begun(x) ? `${p.by.replace(/\.$/, "")}. ${STG[pieceStage(x)]}${pieceStage(x) === "parts" ? `: ${x.got} з ${x.of}` : ""}${x.card && isDue(x.card) ? ". Час перевірити на холодну" : ""}` : p.by)), bars(p.level)), null); };
   const file = h("input", { type: "file", accept: ".musicxml,.xml,.mxl,.mid,.midi", hidden: true, onchange: (e) => e.target.files[0] && importFile(e.target.files[0], el) });
   put(el, h("div.row.between", h("h1", "Твори"), h("div", file, h("button.btn", { onclick: () => file.click() }, "Додати свій твір"))),
     mine.length ? h("section.stack", h("h2", "Вчу зараз"), h("ul.list", mine.map(row))) : null, h("section.stack", h("h2", mine.length ? "Решта" : "Вибери перший твір"), h("div.row", h("select.sel", { "aria-label": "Які твори показати", onchange: (e) => { local.tag = e.target.value; saveLocal(); library(el); } }, [["all", "Усі твори"], ["ua", "Українські"], ["jazz", "Джаз і блюз"], ["classic", "Класика й регтайм"], ["folk", "Народні й прості"], ["mine", "Мої"]].map(([k, t]) => h("option", { value: k, selected: k === tag }, `${t}, ${k === "all" ? every.length : every.filter((p) => p.tag === k).length}`)))), h("ul.list", rest.map(row))),

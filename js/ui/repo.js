@@ -1,7 +1,9 @@
 // Твори курсу та імпортовані твори в одному місці.
 import { PIECES, byId, scoreOf } from "../content/pieces.js";
 import { fromNotes, fitKeys } from "../core/score.js";
-import { credit } from "../core/parts.js";
+import { credit, record, passed, GOOD } from "../core/parts.js";
+import { knownSteps } from "../core/known.js";
+import { review, dayNum } from "../core/srs.js";
 import { S, save } from "../core/store.js";
 const cache = new Map();
 const tagOf = (p) => (p.jazz ? "jazz" : /Українськ|Леонтович|Чарнецьк/.test(p.by) ? "ua" : /народн|дитяча|Спірічуел|канон|Французька мелодія|Пірпонт|Гілл|Пултон/.test(p.by) ? "folk" : "classic");
@@ -16,6 +18,16 @@ export function adopt(id) {
   S.pieces[full] = { ...f, on: true, last: Math.max(f.last || 0, ex.last || 0), ...credit(scoreOf(full), f, ex, same), u: now }; S.pieces[id] = { ...ex, on: false, u: now };
 }
 export function adoptAll() { const l = PIECES.filter((p) => p.full && S.pieces[p.id]?.on); for (const p of l) adopt(p.id); if (l.length) save(); }
+/** Гра в уроці зараховується твору так само, як у розділі «Твори»: лише зіграні такти, темп лише за чисту гру. */
+export function creditLesson(id, rep, { hand, from, to, bpm }) {
+  const full = fullOf(id), score = getScore(full), whole = full === id && from === 0 && to === score.bars.length - 1, end = full === id ? to : Math.min(to, byId[id].same - 1), p = { ...S.pieces[full], on: true, last: Date.now(), u: Date.now() };
+  Object.assign(p, record(score, p, rep, { hand, from, to: end, bpm, today: dayNum() }));
+  if (whole) { p[hand] = Math.max(p[hand] || 0, rep.score); if (rep.mode === "tempo" && hand === "both" && passed(rep)) p.tempo = Math.max(p.tempo || 0, Math.min(1, bpm / score.tempo)); }
+  if (!p.card && ((whole && hand === "both" && rep.score >= GOOD) || (p.of > 1 && p.got === p.of))) p.card = review(null, 2);
+  S.pieces[full] = p; save();
+}
+/** Кроки уроку про твір, який уже вивчено. */
+export const knownIn = (L) => knownSteps(L, S.pieces, getScore, (id) => byId[id]);
 /** Скільки клавіш на інструменті: від цього залежить, які ноти переносити. */
 export const keysNow = () => S.prefs.keys?.v || 0;
 export const fit = (s) => (s && keysNow() ? fitKeys(s, keysNow()) : s);

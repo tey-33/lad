@@ -15,22 +15,24 @@ const DRILL = {
 const PASS = 0.7, DAYMS = 864e5;
 /** Скільки днів минуло від останнього заняття; null, якщо занять ще не було. */
 export function gapDays(state, now = Date.now()) { const t = dayKey(now), k = Object.keys(state.days).filter((d) => d < t && dayCounts(daySum(state, d))).sort().at(-1); return k ? dayNum(now) - dayNum(new Date(`${k}T12:00:00`).getTime()) : null; }
+/** Твір справді почали грати. Відкрити й закрити ще не означає вчити. */
+export const begun = (p) => !!p?.on && !!(p.last || p.card || p.R || p.L || p.both || Object.keys(p.parts || {}).length);
 /** Урок, який дався важко: повертається через 2, 6, 18 днів. */
-const weakLesson = (state, all, now) => all.filter((l) => { const x = state.lessons[l.id]; return x?.done && (x.acc ?? 1) < PASS && dayNum(now) - dayNum(x.done) >= 2 * 3 ** Math.min(3, (x.n || 1) - 1); }).sort((a, b) => state.lessons[a.id].acc - state.lessons[b.id].acc)[0];
+const weakLesson = (state, all, now) => all.filter((l) => { const x = state.lessons[l.id]; return x?.done && l.known !== "all" && (x.acc ?? 1) < PASS && dayNum(now) - dayNum(x.done) >= 2 * 3 ** Math.min(3, (x.n || 1) - 1); }).sort((a, b) => state.lessons[a.id].acc - state.lessons[b.id].acc)[0];
 /** Новий твір під рівень: його задає план, коли нема над чим працювати. */
 export function pickPiece(state, pieces, goal, now = Date.now()) {
   const ls = doneCount(state), pl = state.skills.play, rd = state.skills.reading; if (ls < 3 && !pl?.m && !rd?.m) return null;
   // Гру ще не міряли: добре читання саме по собі не означає, що руки готові, тож беремо середнє з усього
   const known = ["reading", "rhythm", "harmony", "memory"].map((k) => state.skills[k]?.v).filter((x) => x !== undefined), mean = known.reduce((a, b) => a + b, 0) / known.length;
-  const v = [rd?.v, pl?.v ?? (known.length ? mean : undefined)].filter((x) => x !== undefined), want = Math.max(1, Math.min(8, Math.round(v.length ? Math.min(...v) : 1))), started = Object.keys(state.pieces).length, jazz = goal === "jazz" && started % 2 === 1;
-  const c = Object.entries(pieces).filter(([id, p]) => !state.pieces[id] && Math.abs(p.level - want) <= 2).map(([id, p]) => ({ id, s: Math.abs(p.level - want) * 2 + (p.level > want ? 1 : 0) + ((p.tag === "jazz") === jazz ? 0 : 1) })), min = Math.min(...c.map((x) => x.s)), top = c.filter((x) => x.s === min);
+  const v = [rd?.v, pl?.v ?? (known.length ? mean : undefined)].filter((x) => x !== undefined), want = Math.max(1, Math.min(8, Math.round(v.length ? Math.min(...v) : 1))), started = Object.values(state.pieces).filter(begun).length, jazz = goal === "jazz" && started % 2 === 1;
+  const c = Object.entries(pieces).filter(([id, p]) => !begun(state.pieces[id]) && Math.abs(p.level - want) <= 2).map(([id, p]) => ({ id, s: Math.abs(p.level - want) * 2 + (p.level > want ? 1 : 0) + ((p.tag === "jazz") === jazz ? 0 : 1) })), min = Math.min(...c.map((x) => x.s)), top = c.filter((x) => x.s === min);
   return top.length ? top[dayNum(now) % top.length].id : null;
 }
 const JZ = [["trade", 1, "Перекличка", "Почути фразу й відповісти нею.", 4], ["jear", 3, "Джазовий слух", "Свінг, септакорди й ходи на слух.", 4], ["jam", 3, "Джем", "Соло під бас і ударні, потім послухати себе.", 6], ["symbols", 5, "Знаки акордів", "Побачити літери й одразу взяти акорд.", 4], ["comp", 5, "Акомпа­немент", "Акорди під живий бас.", 5]];
 const jazzDrill = (n, now, shift = 0) => { const c = JZ.filter((x) => n >= x[1]), [kind, , title, why, min] = c[(dayNum(now) + shift) % c.length]; return { id: kind, kind, title, why, min }; };
 
 /**
- * opts: {minutes, lessons: один шлях [{id,unit,title,jazz}], goal: jazz|classic, jazzDone: скільки джазових уроків уже позаду,
+ * opts: {minutes, lessons: один шлях [{id,unit,title,jazz,known: all, part чи null, скільки твору з уроку вже вивчено}], goal: jazz|classic, jazzDone: скільки джазових уроків уже позаду,
  *        tech: {cfg,title,why} гама на сьогодні або null, touch: чи грають через кабель (тоді раз на три дні замість гам дотик), check: {id,title,short} тема самоперевірки або null, pieces:{id:{title,level,tag}}, test: чи починати з діагностики, now}
  */
 export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic", jazzDone, tech = null, theory = null, touch = false, sing = false, owed = null, check = null, pieces = {}, test = false, now = Date.now() } = {}) {
@@ -42,7 +44,7 @@ export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic",
   const late = Object.fromEntries(Object.keys(DRILL).map((k) => [k, [1, 2, 3].filter((i) => daySum(state, dayKey(now - i * DAYMS)).did.includes(DRILL[k].kind)).length])), rank = (k) => val(k) + late[k] * 0.5;
   const measured = Object.keys(DRILL).sort((a, b) => did.has(DRILL[b].kind) - did.has(DRILL[a].kind) || rank(a) - rank(b) || (a < b ? -1 : 1)), low = Math.min(...Object.keys(DRILL).map(val)), gap = gapDays(state, now);
   if (test) push({ id: "test", kind: "test", title: "Діагностика", why: "Дізнаємось твій рівень, і далі завдання будуть саме під тебе.", min: 8 }, true);
-  const active = Object.entries(state.pieces).filter(([id, p]) => pieces[id] && p.on).sort((a, b) => (b[1].u || 0) - (a[1].u || 0));
+  const active = Object.entries(state.pieces).filter(([id, p]) => pieces[id] && begun(p)).sort((a, b) => (b[1].u || 0) - (a[1].u || 0));
 
   // 1. На холодну: вчорашнє без розігріву показує, що справді закріпилось
   const cold = active.find(([id, p]) => did.has(`cold:${id}`) || p.card && isDue(p.card, now) && dayNum(p.last || 0) < dayNum(now));
@@ -58,7 +60,7 @@ export function buildPlan(state, { minutes = 20, lessons = [], goal = "classic",
   // Після перерви або важкого уроку спершу повторюємо, нове чекає
   const lastDone = lessons.filter((l) => state.lessons[l.id]?.done && dayNum(state.lessons[l.id].done) < dayNum(now)).sort((a, b) => state.lessons[b.id].done - state.lessons[a.id].done)[0];
   const back = gap >= 4 && !test ? lastDone : null, rev = back || (!short && dayNum(now) % 2 === 0 ? weakLesson(state, lessons, now) : null);
-  const lesson = (l, why) => ({ id: `lesson:${l.id}`, kind: "lesson", lesson: l.id, jazz: !!l.jazz, title: l.title, why, min: 6 });
+  const lesson = (l, why) => ({ id: `lesson:${l.id}`, kind: "lesson", lesson: l.id, jazz: !!l.jazz, title: l.title, why: l.known === "all" ? `${why} Твір із нього ти вже граєш, тож буде коротше.` : l.known ? `${why} Вивчене пропустимо й продовжимо далі.` : why, min: l.known === "all" ? 3 : 6 });
   if (rev) push({ ...lesson(rev, back ? "Повторення після перерви." : "Минулого разу було важко, тож повторимо."), review: back ? "gap" : "weak" }, true);
   const hold = rev && minutes <= 20;
   // У короткому занятті все не вміщається: кожен третій день замість нового уроку йде твір

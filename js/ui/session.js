@@ -1,15 +1,15 @@
 // Заняття дня: застосунок сам веде від завдання до завдання, як учитель на уроці.
 import { h, put, icon, pct, plural } from "./dom.js";
 import { S, save, local, saveLocal } from "../core/store.js";
-import { buildPlan, extraBlock } from "../core/plan.js";
+import { buildPlan, extraBlock, pieceStage } from "../core/plan.js";
 import { nextTheory } from "../core/teach.js";
 import { doneCount, daySum, streakInfo, nextMark, SKILLS } from "../core/state.js";
-import { dayKey, DAY } from "../core/srs.js";
+import { dayKey, DAY, isDue } from "../core/srs.js";
 import { JAZZ, lessonById } from "../content/course.js";
 import { GRADES } from "../core/grades.js";
 import { goalOf, pathLessons, techNow } from "./path.js";
 import { techTitle, HANDS } from "./jazz.js";
-import { pieceMap, adoptAll } from "./repo.js";
+import { pieceMap, adoptAll, knownIn } from "./repo.js";
 import { TOPICS, topicById } from "../content/selfcheck.js";
 import { nextCheck } from "../core/selfcheck.js";
 import { openCheck } from "./selfcheck.js";
@@ -28,15 +28,17 @@ const home = () => { if (location.hash === "#/") dispatchEvent(new HashChangeEve
 
 /** Гама з переліку поточного грейду. */
 const tech = () => { const t = techNow(); return t && { cfg: { kind: t.kind, key: t.key, hand: t.hand }, title: techTitle(t.kind, t.key), why: `${HANDS[t.hand]}. ${GRADES[t.grade].name} просить темп ${t.bpm}.` }; };
+/** Чи відкладене ще потрібне: твір могли вивчити й без нього. */
+const alive = ({ b }) => { const L = b.lesson && lessonById[b.lesson], p = b.piece && S.pieces[b.piece]; if (L && b.steps?.length) { const k = knownIn(L).skip; return b.steps.some((i) => !k.has(i)); } if (b.kind === "piece") return !p || pieceStage(p) !== "ready"; return b.kind !== "cold" || !p?.card || isDue(p.card); };
 /** Одне відкладене завдання на сьогодні: те, для чого зараз є змога. */
-function owedNow() { const d = oldest(S); if (!d || (d.need === "cable" && !local.cable) || (d.need === "mic" && pref("sing", true) === false)) return null; return { ...d.b, min: d.b.min || 4, why: "Раніше це було пропущено, тож надолужимо." }; }
+function owedNow() { const d = oldest(S, Date.now(), alive); if (!d || (d.need === "cable" && !local.cable) || (d.need === "mic" && pref("sing", true) === false)) return null; return { ...d.b, min: d.b.min || 4, why: "Раніше це було пропущено, тож надолужимо." }; }
 const have = () => ({ piano: hasPiano(), cable: input.source === "midi" }), needs = (b) => needOf(b, lessonById[b.lesson]);
 /** Список «Відпрацювати»: що пропущено й чи можна зробити це зараз. */
-export const debtList = () => debts(S).filter((d) => (!d.b.lesson || lessonById[d.b.lesson]) && (!d.b.piece || pieceMap()[d.b.piece])).map((d) => ({ ...d, now: canNow(d, have()), text: NEED[d.need] }));
+export const debtList = () => debts(S).filter((d) => (!d.b.lesson || lessonById[d.b.lesson]) && (!d.b.piece || pieceMap()[d.b.piece]) && alive(d)).map((d) => ({ ...d, now: canNow(d, have()), text: NEED[d.need] }));
 /** Завдання сьогоднішнього плану, яким потрібен інструмент, а його зараз немає. */
 export const noPianoLeft = () => (hasPiano() ? [] : planToday().blocks.filter((b) => !b.done && !b.skip && ["piano", "cable"].includes(needs(b))));
 export function skipPiano() { for (const b of noPianoLeft()) skip(b.id); }
-function opts() { adoptAll(); const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, sing: pref("sing", true) !== false, owed: owedNow(), check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
+function opts() { adoptAll(); const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons: lessons.map((l) => ({ ...l, known: ((k) => (k.all ? "all" : k.skip.size || k.from.size ? "part" : null))(knownIn(l)) })), goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, sing: pref("sing", true) !== false, owed: owedNow(), check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
 
 /** Твір уже грали сьогодні: перевірка «без розігріву» нічого б не показала, тож вона чекає до завтра. */
 const warm = (b) => b.kind === "cold" && dayKey(S.pieces[b.piece]?.last || 0) === dayKey();

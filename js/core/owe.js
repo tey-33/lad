@@ -13,5 +13,5 @@ export const debts = (S) => Object.entries(S.prefs).filter(([k, x]) => k.startsW
 export function needOf(b, lesson) { if (b.kind === "touch") return "cable"; if (b.kind === "sing") return "mic"; if (["piece", "cold", "sight", "tech", "jam", "comp", "trade", "self"].includes(b.kind)) return "piano"; return b.kind === "lesson" && lesson?.steps?.some((x) => x.mode) ? "piano" : null; }
 /** Чи можна зробити це зараз. have: {piano, cable} */
 export const canNow = (d, have) => (d.need === "cable" ? have.cable : d.need === "piano" ? have.piano : true);
-/** Одне давнє відкладене на сьогоднішній план. */
-export const oldest = (S, now = Date.now()) => debts(S).find((d) => now - d.at > DAY / 2) || null;
+/** Одне давнє відкладене на сьогоднішній план. ok: чи воно ще потрібне. */
+export const oldest = (S, now = Date.now(), ok = () => true) => debts(S).find((d) => now - d.at > DAY / 2 && ok(d)) || null;

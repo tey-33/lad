@@ -3,7 +3,7 @@ import { h, put, icon, pct, dialog, toast } from "./dom.js";
 import { input, startMidi, startMic, stopMic, midiSupported, onInputChange, setSens } from "../audio/input.js";
 import { audio, awake } from "../audio/sound.js"; import { link, linkSupported, startHost, startGuest, unlink, routeSound } from "../audio/link.js";
 import { track, local, saveLocal } from "../core/store.js";
-import { advice } from "../core/evaluate.js";
+import { advice } from "../core/evaluate.js"; import { barNo } from "../core/score.js"; import { noteName, spell } from "../core/theory.js";
 import { legend, helpDialog, firstTime } from "./explain.js"; import { onMark } from "./keyboard.js";
 
 let live = null;
@@ -75,8 +75,8 @@ export function tempoCtl(get, set, max = 200) {
   const el = h("label.tempo", h("span.soft.small", "Темп"), inp, out); el.sync = () => { inp.value = get(); out.textContent = get(); }; return el;
 }
 
-export function resultCard(rep, { title, extra } = {}) {
-  const tips = advice(rep), name = title || (rep.score >= 0.98 ? "Чисто" : rep.score >= 0.93 ? "Майже чисто" : rep.score >= 0.85 ? "Добре, лишилися дрібниці" : rep.score >= 0.65 ? "Основа є" : "Поки сиро");
+export function resultCard(rep, { title, extra, score } = {}) {
+  const tips = advice(rep, score ? { bar: (b) => barNo(score, b), name: (m) => noteName(spell(m, score.keySig?.fifths || 0), local.names) } : {}), name = title || (rep.score >= 0.98 ? "Чисто" : rep.score >= 0.93 ? "Майже чисто" : rep.score >= 0.85 ? "Добре, лишилися дрібниці" : rep.score >= 0.65 ? "Основа є" : "Поки сиро");
   return h("div.res.panel", h("h2", name), h("div.scores", h("div", h("b.num", pct(rep.pitch)), h("span", "правильні ноти")), rep.rhythm !== null ? h("div", h("b.num", pct(rep.rhythm)), h("span", "вчасно")) : null,
     rep.spreadMs !== undefined && rep.total > 3 ? h("div", h("b.num", `${rep.spreadMs} мс`), h("span", "розкид у ритмі")) : null), tips.length ? h("ul.tips", tips.map((t) => h("li", t))) : null, extra);
 }

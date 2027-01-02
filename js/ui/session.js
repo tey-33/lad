@@ -29,6 +29,8 @@ const home = () => { if (location.hash === "#/") dispatchEvent(new HashChangeEve
 const tech = () => { const t = techNow(); return t && { cfg: { kind: t.kind, key: t.key, hand: t.hand }, title: techTitle(t.kind, t.key), why: `${HANDS[t.hand]}. ${GRADES[t.grade].name} просить темп ${t.bpm}.` }; };
 function opts() { adoptAll(); const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons, goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
 
+/** Твір уже грали сьогодні: перевірка «без розігріву» нічого б не показала, тож вона чекає до завтра. */
+const warm = (b) => b.kind === "cold" && dayKey(S.pieces[b.piece]?.last || 0) === dayKey();
 /* План складається раз на день і зберігається: завдання не міняються під час заняття, телефон і комп'ютер бачать той самий список. */
 const slot = () => "plan.p";
 const keep = (v) => { S.prefs[slot()] = { v, u: Date.now() }; save(true); };
@@ -38,7 +40,7 @@ export function planToday() {
     const test = did.has("test") || (!measured() && doneCount(S) <= 2);
     v = { day, sig, blocks: buildPlan(S, { ...o, test }).blocks.map(({ done, ...b }) => b), skip: v?.day === day ? v.skip : [] }; keep(v);
   }
-  const blocks = v.blocks.filter((b) => (!b.piece || o.pieces[b.piece]) && (!b.lesson || lessonById[b.lesson]) && (!b.topic || topicById[b.topic])).map((b) => ({ ...b, done: did.has(b.id), skip: !did.has(b.id) && v.skip.includes(b.id) }));
+  const blocks = v.blocks.filter((b) => (!b.piece || o.pieces[b.piece]) && (!b.lesson || lessonById[b.lesson]) && (!b.topic || topicById[b.topic])).map((b) => ({ ...b, done: did.has(b.id), skip: !did.has(b.id) && (v.skip.includes(b.id) || warm(b)) }));
   return { blocks, cur: blocks.findIndex((b) => !b.done && !b.skip), left: blocks.filter((b) => !b.done && !b.skip).reduce((a, b) => a + b.min, 0), started: blocks.some((b) => b.done) };
 }
 const skip = (id) => { const v = S.prefs[slot()].v; keep({ ...v, skip: [...v.skip, id] }); };

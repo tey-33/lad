@@ -61,9 +61,9 @@ async function pull() {
 }
 /** Записки для зв'язку двох пристроїв (link.js): лежать у тому ж приватному репозиторії, окремо від прогресу. */
 export async function readNote(path) { const r = await gh(`/contents/${path}`); if (r.status === 404) return null; if (!r.ok) throw new SyncError(`GitHub відповів помилкою ${r.status}.`); const j = await r.json(); try { return { ...JSON.parse(unb64(j.content)), sha: j.sha }; } catch { return { sha: j.sha }; } }
-export async function writeNote(path, data) {
+export async function writeNote(path, data, why = "link") {
   for (let i = 0; i < 5; i++) {
-    const old = await readNote(path), r = await gh(`/contents/${path}`, { method: "PUT", body: JSON.stringify({ message: `link ${device}`, content: b64(JSON.stringify(data)), ...(old?.sha ? { sha: old.sha } : {}) }) });
+    const old = await readNote(path), r = await gh(`/contents/${path}`, { method: "PUT", body: JSON.stringify({ message: `${why} ${device}`, content: b64(JSON.stringify(data)), ...(old?.sha ? { sha: old.sha } : {}) }) });
     if (r.ok) return; if (r.status !== 409 && r.status !== 422) throw new SyncError(`GitHub відповів помилкою ${r.status}.`); await new Promise((ok) => setTimeout(ok, 300 + Math.random() * 500));
   }
   throw new SyncError("Не вдалося передати запрошення через GitHub. Спробуй ще раз.");
@@ -76,6 +76,13 @@ async function take(state) {
     if (lost) { local.wiped = Date.now(); saveLocal(); }
   }
   adopt(state);
+}
+/* Записи спроб: копимо тут і час від часу кладемо пачкою в приватний репозиторій, по файлу на пачку. З них можна перевірити оцінки вручну. */
+const PLAYS = "lad.plays"; let playTimer, sending = null;
+export function keepPlay(t) { ls.set(PLAYS, [...(ls.get(PLAYS) || []), t].slice(-120)); clearTimeout(playTimer); if (sync.on) playTimer = setTimeout(sendPlays, 90000); }
+export function sendPlays() {
+  clearTimeout(playTimer); const list = ls.get(PLAYS) || []; if (!sync.on || !list.length || sending) return sending;
+  return (sending = writeNote(`plays/${dayKey()}/${Date.now()}-${device}.json`, list, "plays").then(() => { const sent = new Set(list.map((t) => t.u)); ls.set(PLAYS, (ls.get(PLAYS) || []).filter((t) => !sent.has(t.u))); }, () => {}).finally(() => { sending = null; }));
 }
 let running = null, again = false;
 export function push() {
@@ -115,7 +122,7 @@ export async function connect(token, repo) {
 }
 export function disconnect() { delete cfg.token; keep(); sync.state = "idle"; sync.error = ""; ping("sync"); }
 export function autoSync() {
-  copyToday().finally(() => { if (sync.on) push(); });
+  copyToday().finally(async () => { if (sync.on) { await push(); sendPlays(); } });
   addEventListener("online", () => push());
-  document.addEventListener("visibilitychange", () => { copyToday(); if (sync.on && (document.visibilityState === "hidden" || Date.now() - sync.last > 60000)) push(); });
+  document.addEventListener("visibilitychange", () => { copyToday(); if (document.visibilityState === "hidden") sendPlays(); if (sync.on && (document.visibilityState === "hidden" || Date.now() - sync.last > 60000)) push(); });
 }

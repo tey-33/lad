@@ -2,12 +2,12 @@
 import { h, put, icon, seg, toast, pct, dialog } from "./dom.js";
 import { stage, tempoCtl, resultCard, doneNotes, closeStage, reveal } from "./stage.js";
 import { Run } from "./run.js";
-import { weakSpot, PassageCoach } from "../core/evaluate.js";
+import { weakSpot, heatOf, PassageCoach } from "../core/evaluate.js";
 import { review, dayNum } from "../core/srs.js";
 import { nudge } from "../core/state.js";
 import { S, save, saveLocal, track, local } from "../core/store.js";
 import { getScore, metaOf, keysNow } from "./repo.js";
-import { partsOf, nextTask, stepOf, record, partDone } from "../core/parts.js";
+import { partsOf, nextTask, stepOf, record, partDone, startRatio, passed } from "../core/parts.js";
 import { KEYS, barNo } from "../core/score.js";
 import { input } from "../audio/input.js";
 
@@ -66,23 +66,28 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
     };
     const finish = (rep) => {
       doneNotes(rep); const whole = st.from === 0 && st.to === last, was = free ? null : task, p = { ...piece(id) }, k = !two ? "both" : st.hand;
-      const w = weakSpot(rep, score.bars.length); p.weak = w ? { from: w.from, to: w.to, hand: st.hand, a: no(w.from), b: no(w.to) } : whole || (p.weak && st.from <= p.weak.from && st.to >= p.weak.to) ? null : p.weak;
+      const w = weakSpot(rep, score.bars.length, p.heat); p.heat = heatOf(p.heat, rep); p.cnt = p.cnt?.d === today ? { d: today, n: p.cnt.n + (whole ? 1 : 0) } : { d: today, n: whole ? 1 : 0 };
+      if (rep.mode === "wait" && rep.pace && k === "both") p.pace = rep.pace;
+      p.weak = w ? { from: w.from, to: w.to, hand: st.hand, a: no(w.from), b: no(w.to) } : whole || (p.weak && st.from <= p.weak.from && st.to >= p.weak.to) ? null : p.weak;
       Object.assign(p, record(score, p, rep, { hand: k, from: st.from, to: st.to, bpm: st.bpm, today, kind: was?.kind }));
-      if (whole) { p[k] = Math.max(p[k] || 0, rep.score); if (rep.mode === "tempo" && k === "both") { if (rep.score >= 0.85) p.tempo = Math.max(p.tempo || 0, st.bpm / score.tempo); if (rep.score >= 0.88 && st.bpm >= score.tempo * 0.95 && st.hints === 0) p.solo = true; if (st.hints === 0) nudge(S, "play", meta.level, rep.score * Math.min(1, st.bpm / score.tempo)); } }
+      if (whole) { p[k] = Math.max(p[k] || 0, rep.score); if (rep.mode === "tempo" && k === "both") { if (passed(rep)) p.tempo = Math.max(p.tempo || 0, st.bpm / score.tempo); if (passed(rep) && rep.score >= 0.88 && st.bpm >= score.tempo * 0.95 && st.hints === 0) p.solo = true; if (st.hints === 0) nudge(S, "play", meta.level, rep.score * Math.min(1, st.bpm / score.tempo)); } }
       p.last = Date.now(); if (whole && k === "both" && !p.card && rep.score > 0.6) p.card = review(null, 2);
       patchPiece(id, p); track({ did: `piece:${id}` }); played = true;
       if (units.count > 1 && p.got === p.of && !p.card) { p.card = review(null, 2); patchPiece(id, { card: p.card }); }
-      const nx = was ? find() : null, end = nx?.kind === "ready", on = nx && !end && !same(nx, was), lower = was && was.mode === "tempo" && !on && !end && ++fails >= 2 && st.bpm > 36;
-      const act = [on ? h("button.btn.main", { onclick: () => { take(nx); main(); } }, GO(nx, was, score)) : null, lower ? h("button.btn.main", { onclick: () => { st.bpm = Math.max(30, Math.round(st.bpm * 0.85)); drawGuide(); go(); } }, `Повільніше: ${Math.max(30, Math.round(st.bpm * 0.85))}`) : null, w ? h("button.btn", { class: on || lower ? "" : "main", onclick: () => coach(w) }, w.from === w.to ? `Відпрацювати такт ${no(w.from)}` : `Відпрацювати такти ${no(w.from)}–${no(w.to)}`) : null, was ? null : nextBtn(rep, whole), h("button.btn", { class: on || lower || w ? "" : "main", onclick: go }, "Ще раз"), rep.mode === "tempo" && run.tape?.length ? h("button.btn", { onclick: () => { if (run.state !== "idle") { run.stop(); return drawTools(); } run.replay(drawTools); drawTools(); } }, icon("ear"), "Послухати себе") : null];
-      put(out, resultCard(rep, { extra: h("div.stack", end ? h("p", "П'єса готова. План дня нагадає, коли зіграти її знову.") : was && !on ? h("p.soft", "Щоб іти далі, потрібно 85%.") : null, h("div.row", act)) })); say(""); drawGuide(); drawTools(); reveal(out); onDone?.(rep);
+      if (k === "both" && rep.mode === "tempo") { if (passed(rep)) { if (p.ask) { p.ask = null; patchPiece(id, { ask: null }); } } else if (!p.tempo && rep.score < 0.7) { p.ask = Math.max(0.35, Math.round(Math.min(p.ask || 1, (Math.min(st.bpm, rep.pace || st.bpm) / score.tempo) * (rep.pace < st.bpm * 0.93 ? 1 : 0.9)) * 100) / 100); patchPiece(id, { ask: p.ask }); } }
+      const easier = Math.max(30, rep.pace && rep.pace < st.bpm * 0.93 ? rep.pace : Math.round(st.bpm * 0.85)), nx = was ? find() : null, end = nx?.kind === "ready", on = nx && !end && !same(nx, was) && !(nx.kind === was.kind && nx.part === was.part && nx.ratio < was.ratio), lower = was && was.mode === "tempo" && !on && !end && (++fails >= 2 || rep.pace < st.bpm * 0.93) && easier < st.bpm;
+      const act = [on ? h("button.btn.main", { onclick: () => { take(nx); main(); } }, GO(nx, was, score)) : null, lower ? h("button.btn.main", { onclick: () => { st.bpm = easier; drawGuide(); go(); } }, `Повільніше: ${easier}`) : null, w ? h("button.btn", { class: on || lower ? "" : "main", onclick: () => coach(w) }, w.from === w.to ? `Відпрацювати такт ${no(w.from)}` : `Відпрацювати такти ${no(w.from)}–${no(w.to)}`) : null, was ? null : nextBtn(rep, whole), h("button.btn", { class: on || lower || w ? "" : "main", onclick: go }, "Ще раз"), rep.mode === "tempo" && run.tape?.length ? h("button.btn", { onclick: () => { if (run.state !== "idle") { run.stop(); return drawTools(); } run.replay(drawTools); drawTools(); } }, icon("ear"), "Послухати себе") : null];
+      const known = rep.mode === "wait" && whole && k === "both" && rep.score >= 0.95 && !on, tired = p.cnt.n >= 8 && !end;
+      const note = known ? "Ноти вже в руках. Далі допоможе лише метроном: перемкни режим на «У темпі» й почни повільно." : tired ? `Сьогодні це вже ${p.cnt.n}-й раз. Мозок закріпить зроблене вночі, тож зараз корисніше взяти інше, а сюди повернутися завтра.` : null;
+      put(out, resultCard(rep, { score, extra: h("div.stack", note ? h("p", note) : null, end ? h("p", "П'єса готова. План дня нагадає, коли зіграти її знову.") : was && !on ? h("p.soft", was.mode === "tempo" ? "Щоб іти далі, потрібно 85 % і без зупинок." : "Щоб іти далі, потрібно 85 %.") : null, h("div.row", act)) })); say(""); drawGuide(); drawTools(); reveal(out); onDone?.(rep);
     };
     const nextBtn = (rep, whole) => {
-      if (rep.score < 0.85) return null; let t, f;
+      if (rep.mode === "tempo" ? !passed(rep) : rep.score < 0.85) return null; let t, f;
       if (two && st.hand === "R" && whole) { t = "Тепер ліва рука"; f = () => { st.hand = "L"; }; } else if (two && st.hand === "L" && whole) { t = "Тепер разом"; f = () => { st.hand = "both"; }; }
-      else if (st.mode === "wait") { t = "Тепер у темпі"; f = () => { st.mode = "tempo"; st.hints = 1; }; } else if (st.bpm < score.tempo) { const b = Math.min(score.tempo, Math.round(st.bpm * 1.12)); t = `Швидше: ${b}`; f = () => { st.bpm = b; }; } else if (st.hints > 0) { t = "Без підказок"; f = () => { st.hints = 0; }; }
+      else if (st.mode === "wait") { const b = Math.max(30, Math.round(score.tempo * (piece(id).tempo || startRatio(score, piece(id))))); t = `Тепер під метроном, темп ${b}`; f = () => { st.mode = "tempo"; st.hints = 1; st.bpm = b; }; } else if (st.bpm < score.tempo) { const b = Math.min(score.tempo, Math.round(st.bpm * 1.12)); t = `Швидше: ${b}`; f = () => { st.bpm = b; }; } else if (st.hints > 0) { t = "Без підказок"; f = () => { st.hints = 0; }; }
       return t ? h("button.btn", { class: rep.score > 0.95 ? "main" : "", onclick: () => { f(); run.set({ hand: st.hand, hints: st.hints }); go(); } }, t) : null;
     };
-    const coach = (w) => { const from = { ...st }; runCoach(s, { score, hand: st.hand, from: w.from, to: w.to, target: st.mode === "tempo" ? st.bpm : Math.round(score.tempo * 0.8), start: Math.round((st.mode === "tempo" ? st.bpm : score.tempo * 0.8) * 0.65), done: () => { patchPiece(id, { weak: null, last: Date.now() }); track({ did: `piece:${id}` }); played = true; Object.assign(st, from); if (!free) take(find()); main(); }, back: main, credit: () => { track({ did: `piece:${id}` }); played = true; } }); };
+    const coach = (w) => { const from = { ...st }; runCoach(s, { score, hand: st.hand, from: w.from, to: w.to, target: st.mode === "tempo" ? st.bpm : Math.round(score.tempo * 0.8), start: Math.round((st.mode === "tempo" ? st.bpm : score.tempo * 0.8) * 0.65), done: () => { const heat = { ...piece(id).heat }; for (let b = w.from; b <= w.to; b++) if (heat[b]) heat[b] = Math.round(heat[b] * 50) / 100; patchPiece(id, { weak: null, heat, last: Date.now() }); track({ did: `piece:${id}` }); played = true; Object.assign(st, from); if (!free) take(find()); main(); }, back: main, credit: () => { track({ did: `piece:${id}` }); played = true; } }); };
     const drawTools = () => {
       const busy = run.state !== "idle", part = st.from > 0 || st.to < last;
       const small = matchMedia("(max-width: 760px), (max-height: 460px)").matches, opts = () => [
@@ -107,13 +112,13 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
 
 /** Перша спроба без розігріву: чесна перевірка того, що закріпилося. */
 function coldTry(s, id, score, meta, exit, onDone) {
-  const paper = h("div.paper"), info = h("p.msg", "Одна спроба, без розігріву й підказок. Помилка тут корисна: вона покаже, що повторити."), out = h("div"), p = piece(id), bpm = Math.round(score.tempo * Math.max(0.6, Math.min(1, p.tempo || 0.6)));
+  const paper = h("div.paper"), info = h("p.msg", "Одна спроба, без розігріву й підказок. Помилка тут корисна: вона покаже, що повторити."), out = h("div"), p = piece(id), bpm = Math.max(30, Math.round(score.tempo * Math.min(1, p.tempo || startRatio(score, p))));
   put(s.body, info, paper, out); const run = (s.run = new Run(paper, s.kb, { score, hints: 0, fingers: false }));
   put(s.tools, h("button.btn.main", { onclick: () => { put(s.tools); run.tempo(bpm, { count: (n) => { info.textContent = n || ""; }, done: (rep) => {
-    doneNotes(rep); const g = rep.score >= 0.92 ? 3 : rep.score >= 0.8 ? 2 : rep.score >= 0.6 ? 1 : 0, card = review(p.card, g), w = weakSpot(rep, score.bars.length);
-    patchPiece(id, { card, last: Date.now(), weak: w ? { from: w.from, to: w.to, hand: "both", a: barNo(score, w.from), b: barNo(score, w.to) } : null }); track({ did: `cold:${id}` });
+    doneNotes(rep); const g = rep.score >= 0.92 ? 3 : rep.score >= 0.8 ? 2 : rep.score >= 0.6 ? 1 : 0, card = review(p.card, g), w = weakSpot(rep, score.bars.length, p.heat);
+    patchPiece(id, { card, last: Date.now(), heat: heatOf(p.heat, rep), weak: w ? { from: w.from, to: w.to, hand: "both", a: barNo(score, w.from), b: barNo(score, w.to) } : null }); track({ did: `cold:${id}` });
     const d = card.due - dayNum();
-    info.textContent = ""; put(out, resultCard(rep, { title: g >= 2 ? "Закріпилось" : "Ще не закріпилось", extra: h("div.stack", h("p", d > 0 ? `Наступна перевірка через ${d} дн.` : "Повернемось до п'єси вже сьогодні."), h("div.row", w ? h("button.btn.main", { onclick: () => runCoach(s, { score, hand: "both", from: w.from, to: w.to, target: bpm, done: exit, back: exit }) }, "Відпрацювати слабке місце") : null, h("button.btn", { onclick: exit }, "Готово"))) })); reveal(out); onDone?.(rep);
+    info.textContent = ""; put(out, resultCard(rep, { score, title: g >= 2 ? "Закріпилось" : "Ще не закріпилось", extra: h("div.stack", h("p", d > 0 ? `Наступна перевірка через ${d} дн.` : "Повернемось до п'єси вже сьогодні."), h("div.row", w ? h("button.btn.main", { onclick: () => runCoach(s, { score, hand: "both", from: w.from, to: w.to, target: bpm, done: exit, back: exit }) }, "Відпрацювати слабке місце") : null, h("button.btn", { onclick: exit }, "Готово"))) })); reveal(out); onDone?.(rep);
   } }); } }, icon("play"), `Почати, темп ${bpm}`));
 }
 

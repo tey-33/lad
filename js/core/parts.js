@@ -2,6 +2,8 @@
 // Поступ: p.parts[такт початку] = {R, L, B, T, d}: точність рук, точність разом, найкращий темп (частка), день.
 
 export const GOOD = 0.85, SURE = 0.75;
+/** Темп узято: досить чисто й без зупинок. У довгому уривку одну зупинку на 16 тактів прощаємо. */
+export const passed = (rep, s = rep.score) => s >= GOOD && (rep.stops?.length || 0) <= Math.floor(rep.bars.length / 16);
 const memo = new WeakMap(), clamp = (x) => Math.max(0, Math.min(1, x));
 
 /** Частини по 4 або 8 тактів. Повтор того самого місця вдруге не вчимо: same вказує на перший раз. */
@@ -26,12 +28,17 @@ export function partState(score, p, u) { const all = partsOf(score); return all.
 export const partDone = (score, p, u) => (partsOf(score).count > 1 && known(p)) || (partState(score, p, u).T || 0) >= SURE - 0.01;
 export const learned = (score, p) => partsOf(score).filter((u) => u.same === undefined && partDone(score, p, u)).length;
 
+/**
+ * Перший темп під метроном, частка від справжнього: трохи повільніше, ніж людина вже грала цей твір без метронома (p.pace, ударів за хвилину).
+ * p.ask: нижчий темп, на який довелося зійти минулого разу.
+ */
+export const startRatio = (score, p) => { const r = p.pace ? Math.max(0.4, Math.min(SURE, (p.pace * 0.9) / score.tempo)) : 0.6; return Math.round(Math.max(0.35, Math.min(r, p.ask || 1)) * 100) / 100; };
 /** Крок для однієї частини. ratio: частка від справжнього темпу. */
 export function stepOf(score, p, u) {
   const x = partState(score, p, u), base = { part: u.i, from: u.from, to: u.to }, B = x.B || 0;
   if (u.R && u.L && B < GOOD) { if ((x.R || 0) < GOOD) return { ...base, kind: "hand", hand: "R", mode: "wait", hints: 2 }; if ((x.L || 0) < GOOD) return { ...base, kind: "hand", hand: "L", mode: "wait", hints: 2 }; }
   if (B < GOOD) return { ...base, kind: "both", hand: "both", mode: "wait", hints: 2 };
-  const T = x.T || 0; return { ...base, kind: "tempo", hand: "both", mode: "tempo", hints: 1, ratio: T < 0.59 ? 0.6 : T < SURE - 0.01 ? SURE : 0.9 };
+  const T = x.T || 0; return { ...base, kind: "tempo", hand: "both", mode: "tempo", hints: 1, ratio: !T ? startRatio(score, p) : T < 0.59 ? Math.min(0.6, T + 0.1) : T < SURE - 0.01 ? SURE : 0.9 };
 }
 /** Що грати далі. recall: чи починати з учорашньої частини. */
 export function nextTask(score, p, { today = 0, recall = false } = {}) {
@@ -54,7 +61,7 @@ export function record(score, p, rep, { hand, from, to, bpm, today = 0, kind }) 
   for (const u of all) {
     if (from > u.from || to < u.to) continue; const s = from === u.from && to === u.to ? rep.score : partScore(rep, u); if (s === null) continue;
     const id = all[u.same ?? u.i].from, x = { ...parts[id] }, k = hand === "both" ? "B" : hand; x[k] = Math.max(x[k] || 0, s);
-    if (k === "B" && tempo) { if (s >= GOOD) { x.T = Math.max(x.T || 0, Math.min(1, rate)); x.d = today; } else if (kind === "recall" && s < 0.7) { x.T = 0.6; x.d = today; } } // забулося: частина повертається в роботу
+    if (k === "B" && tempo) { if (passed(rep, s)) { x.T = Math.max(x.T || 0, Math.min(1, rate)); x.d = today; } else if (kind === "recall" && s < 0.7) { x.T = 0.6; x.d = today; } } // забулося: частина повертається в роботу
     parts[id] = x;
     const v = all[u.i - 1]; if (v && from <= v.from && tempo && hand === "both") parts[`j${u.from}`] = Math.max(parts[`j${u.from}`] || 0, rep.score);
   }

@@ -57,11 +57,18 @@ export const streak = (state, now) => streakInfo(state, now).n;
 export const doneCount = (state) => Object.entries(state.lessons).filter(([id, l]) => l.done && !id.startsWith("t.")).length;
 export const skill = (state, k) => state.skills[k]?.v ?? null;
 export function setSkill(state, k, v, now = Date.now(), extra = {}) { state.skills[k] = { ...state.skills[k], v: Math.max(0, Math.min(8, Math.round(v * 100) / 100)), ...extra, u: now }; }
-/** Тренажер рухає рівень потроху: вправа рівня lvl з точністю acc. */
-export function nudge(state, k, lvl, acc, now = Date.now()) {
-  const cur = skill(state, k) ?? lvl, aim = acc >= 0.9 ? lvl + 0.6 : acc >= 0.75 ? lvl + 0.1 : acc >= 0.55 ? lvl - 0.4 : lvl - 1;
-  const step = Math.max(-0.25, Math.min(0.25, (aim - cur) * 0.35));
-  if ((step > 0 && aim > cur) || (step < 0 && aim < cur)) setSkill(state, k, cur + step, now);
+/**
+ * Після вправи рівень рухається потроху. lvl: складність вправи, acc: точність 0…1.
+ * Порівнюємо з очікуваним: на своєму рівні це приблизно 80 %. Вийшло краще, рівень росте, гірше, спадає.
+ * Тому чисте виконання легкого завдання ніколи не опускає рівень, а провал надто важкого майже нічого не міняє.
+ * quiz: одне запитання, а не ціла вправа; важить менше. guess: шанс угадати, тож відповідь навмання рівня не підіймає.
+ */
+export function nudge(state, k, lvl, acc, now = Date.now(), { quiz = false, guess = 0 } = {}) {
+  const cur = skill(state, k) ?? lvl, d = 1.7 * (cur - lvl); let step;
+  if (quiz) step = 0.35 * (acc - guess - (1 - guess) / (1 + Math.exp(-d - 1.386)));
+  else step = 0.5 * ((acc >= 0.8 ? 0.5 + Math.min(0.5, (acc - 0.8) / 0.3) : Math.max(0, (acc - 0.5) / 0.6)) - 1 / (1 + Math.exp(-d)));
+  if (step > 0) step = acc >= 0.75 ? Math.min(step, Math.max(0, lvl + 1 - cur)) : 0; else if (acc >= 0.9) step = 0;
+  if (step) setSkill(state, k, cur + Math.max(-0.25, Math.min(0.25, step)), now);
   return skill(state, k);
 }
 export { dayNum };

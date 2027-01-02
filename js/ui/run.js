@@ -11,7 +11,7 @@ import { link } from "../audio/link.js";
 import { audio, heard, note, click, hush, load } from "../audio/sound.js";
 import { playBand } from "../audio/band.js";
 import { bandFor } from "../core/jazz.js";
-import { shape } from "../core/character.js";
+import { shape } from "../core/character.js"; import { shiftOf } from "../core/shift.js";
 import { pedals, listen, expect, input, muteFor, unmute, onInputChange } from "../audio/input.js";
 import { local, saveLocal, keepPlay } from "../core/store.js";
 
@@ -93,7 +93,7 @@ export class Run {
 
   /* ---------- чекаю на тебе ---------- */
   wait(cb = {}) {
-    this.stop(); this.wipe(); this.cb = cb; this.sel = select(this.o.score, this.o); this.m = new WaitMatcher(this.sel.steps); this.state = "wait"; this.t0 = heard(); this.played = []; this.offs = []; this.show();
+    this.stop(); this.wipe(); this.cb = cb; this.sel = select(this.o.score, this.o); this.m = new WaitMatcher(this.sel.steps); this.state = "wait"; this.t0 = heard(); this.played = []; this.offs = []; this.same = { d: 0, n: 0 }; this.show();
   }
   show() {
     const st = this.m.steps[this.m.i]; if (!st) return; this.cursorTo(st.t); this.kb.clear(); const ms = st.notes.map((n) => n.midi); this.kb.ensure(ms); expect(ms);
@@ -141,6 +141,7 @@ export class Run {
     this.tape = uniq.filter((p) => p.t > -0.5).map((p) => { const off = mic ? null : offs.find((o) => o.midi === p.midi && o.t > p.t), w = this.sel.steps.flatMap((st) => st.notes.filter((n) => n.midi === p.midi).map((n) => [Math.abs(at(st) - p.t), n.d * this.k])).sort((a, b) => a[0] - b[0])[0]; return { midi: p.midi, t: p.t, d: Math.max(0.1, off ? off.t - p.t : w && w[0] < 0.4 ? w[1] : 0.4), v: p.vel ?? 0.7 }; });
     // сила й відпускання клавіш достовірні лише з кабелю
     if (this.played.length && this.played.every((p) => p.src === "midi")) { rep.cable = true; rep.from = this.sel.t0; rep.pedal = []; for (const p of pedals) { const t = p.t - this.t0 - lag, l = rep.pedal.at(-1); if (p.on) rep.pedal.push([t, Infinity]); else if (l) l[1] = t; } for (const n of rep.notes) if (n.vel) n.vel = Math.round(n.vel * 127); }
+    if (rep.cable && rep.pitch < 0.5) { rep.shift = shiftOf(this.sel.steps, uniq); if (rep.shift) { this.stop("keep"); return this.cb.done?.(rep); } }
     this.stop("keep"); this.review(rep); this.cb.done?.(rep);
   }
   record(rep, played, offs, lag = 0) { if (!played.length) return; const s = this.o.score; keepPlay(packPlay({ sel: this.sel, played, offs, bpm: rep.mode === "tempo" ? this.bpm : 0, mode: rep.mode, source: input.source, way: link.state === "on" ? link.way : null, lag, rep, id: s.id, title: s.title })); }
@@ -155,7 +156,9 @@ export class Run {
     this.kb.down(e.midi, true); if (e.src === "mic") setTimeout(() => this.kb.down(e.midi, false), 260);
     if (this.state === "tempo") { this.played.push(e); return; }
     if (this.state !== "wait") return; this.played.push(e);
-    const r = this.m.on(e.midi, e.t);
+    const now = this.m.steps[this.m.i], r = this.m.on(e.midi, e.t);
+    // тричі поспіль хибно на ту саму відстань і жодної правильної ноти: можливо, увімкнено Transpose
+    if (r.kind === "hit" || r.kind === "step") this.same = null; else if (this.same && e.src === "midi" && now?.notes.length === 1 && r.kind !== "dup") { const d = e.midi - now.notes[0].midi; this.same = { d, n: this.same.d === d ? this.same.n + 1 : 1 }; if (this.same.n >= 3 && Math.abs(d) <= 12) r.shift = d; }
     if (r.kind === "wrong" || r.kind === "octave") { this.kb.flash(e.midi, "wrong"); this.cb.wrong?.(r); if (this.o.hints === 1) this.hint(); }
     if (r.kind === "hit" || r.kind === "step" || r.kind === "done") { this.kb.mark(e.midi, null); if (this.o.hints) this.kb.flash(e.midi, "good", 220); const st = r.step; if (st) { const l = this.m.log[st.i - this.sel.steps[0].i] || this.m.log[this.m.i - 1]; st.notes.forEach((n) => this.paint(n.ref, this.m.log[this.m.i - 1].wrong.length ? "off" : "ok")); void l; } }
     if (r.kind === "step") { clearTimeout(this.ht); this.cb.step?.(this.m); this.show(); }

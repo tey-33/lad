@@ -1,6 +1,6 @@
 // Тренажери. Кожен малює себе в екран вправи s і викликає done({acc, text}) наприкінці.
 import { h, put, icon, pct, seg, plural } from "./dom.js";
-import { stage, tempoCtl, resultCard, doneNotes, sourceDialog, reveal } from "./stage.js";
+import { stage, tempoCtl, resultCard, doneNotes, sourceDialog, reveal, shiftBox } from "./stage.js";
 import { Run, paperOf, lagNow, learnLag } from "./run.js";
 import { packPlay } from "../core/tape.js";
 import { link } from "../audio/link.js";
@@ -128,7 +128,7 @@ export function chordDrill(s, { n = 8, part } = {}, done) { let i = part?.i || 0
 export function sightTask(s, { level = taught(s, "sight", Math.max(1, Math.min(8, Math.round(Math.min(skill(S, "play") ?? 1.5, skill(S, "reading") ?? 1.5))))), seed = Date.now(), h: head = "Аркуш, якого ти не бачив" } = {}, done) {
   s.clear(); s.help("sight", true); const score = sightSheet(level, seed), paper = h("div.paper"), msg = h("p.msg", "Подивись пів хвилини: ключі, розмір, стрибки. Потім грай без зупинок."), out = h("div"); let bpm = score.tempo; put(s.body, h("h2", head), msg, paper, out);
   const run = (s.run = new Run(paper, s.kb, { score, hints: 0, fingers: false }));
-  const start = () => { put(s.tools, h("p.soft", "Помилився? Іди далі, не повертайся.")); run.tempo(bpm, { count: (n) => { msg.textContent = n || ""; }, done: (rep) => { if (rep.missed < rep.total) s.beat(); doneNotes(rep); const acc = rep.score * Math.min(1, (bpm / score.tempo) * 1.05); nudge(S, "play", level, acc); nudge(S, "reading", Math.max(1, level), rep.pitch); save(); msg.textContent = ""; put(out, resultCard(rep, { score })); reveal(out); put(s.tools, h("button.btn", { onclick: () => run.demo(bpm) }, icon("ear"), "Як має звучати"), h("button.btn.main", { onclick: () => done({ acc, rep, text: `Рівень ${level}: ноти ${pct(rep.pitch)}, ритм ${pct(rep.rhythm)}.` }) }, "Далі")); } }); };
+  const start = () => { put(s.tools, h("p.soft", "Помилився? Іди далі, не повертайся.")); run.tempo(bpm, { count: (n) => { msg.textContent = n || ""; }, done: (rep) => { if (rep.shift) { msg.textContent = ""; put(out, shiftBox(rep.shift)); reveal(out); return put(s.tools, h("button.btn.main", { onclick: () => { put(out); start(); } }, icon("play"), "Ще раз")); } if (rep.missed < rep.total) s.beat(); doneNotes(rep); const acc = rep.score * Math.min(1, (bpm / score.tempo) * 1.05); nudge(S, "play", level, acc); nudge(S, "reading", Math.max(1, level), rep.pitch); save(); msg.textContent = ""; put(out, resultCard(rep, { score })); reveal(out); put(s.tools, h("button.btn", { onclick: () => run.demo(bpm) }, icon("ear"), "Як має звучати"), h("button.btn.main", { onclick: () => done({ acc, rep, text: `Рівень ${level}: ноти ${pct(rep.pitch)}, ритм ${pct(rep.rhythm)}.` }) }, "Далі")); } }); };
   put(s.tools, h("button.btn.main", { onclick: start }, icon("play"), "Грати"), seg([[0.75, "Повільніше"], [1, "Звичайно"], [1.2, "Швидше"]], 1, (v) => { bpm = Math.round(score.tempo * v); }, "Темп"));
 }
 export function sightDrill(s, { n = 3, part } = {}, done) { let i = part?.i || 0, sum = part?.sum || 0; const step = () => { if (i >= n) return done({ acc: sum / n, text: `Зіграно аркушів: ${n}. Точність ${pct(sum / n)}.` }); s.setDots(n, i); sightTask(s, { h: `Аркуш ${i + 1} з ${n}` }, (r) => { sum += r.acc; i++; part?.keep(i, sum); step(); }); }; step(); }

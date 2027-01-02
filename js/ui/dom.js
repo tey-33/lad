@@ -27,5 +27,5 @@ export const icon = (n) => { const s = document.createElementNS("http://www.w3.o
 let tt; export function toast(t, ms = 2600) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => e.classList.remove("on"), ms); }
 export function seg(opts, val, on, label) { const w = h("div.seg", { role: "group", "aria-label": label }); const draw = (v) => put(w, opts.map(([k, t]) => h("button", { type: "button", "aria-pressed": String(k === v), onclick: () => { draw(k); on(k); } }, t))); draw(val); return w; }
 export function dialog(title, ...body) { const d = h("dialog.sheetd", { "aria-label": title }, h("div.row.between", h("h2", title), h("button.gear", { style: { color: "inherit" }, "aria-label": "Закрити", onclick: () => d.close() }, icon("close"))), h("div.stack", { style: { "margin-top": "14px" } }, body)); d.addEventListener("close", () => d.remove()); d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); document.body.append(d); d.showModal(); return d; }
-export const plural = (n, a, b, c) => { const x = Math.abs(n) % 100, y = x % 10; return x > 10 && x < 20 ? c : y === 1 ? a : y > 1 && y < 5 ? b : c; };
+export { plural } from "../core/words.js";
 export const pct = (x) => `${Math.round(x * 100)} %`;

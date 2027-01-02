@@ -35,7 +35,19 @@ const line = (ns, hand) => { const m = new Map(); for (const n of ns) if (n.hand
 function joins(ns, sec, pedal) {
   const o = []; for (let i = 0; i + 1 < ns.length; i++) { const a = ns[i], b = ns[i + 1]; if (b.at - a.at - a.d * sec > 0.03 || b.midi === a.midi || b.step - a.step > 1 + 1e-9 && b.at - a.at > a.d * sec + 0.03 || b.pt - a.pt < 0.05) continue; const off = a.off ?? Infinity; o.push({ bar: a.bar, gap: pedal.some(([x, y]) => off >= x && off <= y) ? 0 : b.pt - off }); } return o;
 }
-const ITEM = { voice: "Мелодію чути", eq: "Руки на рівних", leg: "Зв'язно", sta: "Уривчасто", p: "Тихо", f: "Голосно", s: "Фраза дихає", b: "Перша доля", e: "Рівний біг", g: "Наростання" };
+const ITEM = { voice: "Мелодію чути", eq: "Руки на рівних", leg: "Зв'язно", sta: "Уривчасто", p: "Тихо", f: "Голосно", s: "Фраза дихає", b: "Перша доля", e: "Рівний біг", g: "Наростання", ped: "Чиста педаль" };
+
+/**
+ * Чи не змішала педаль сусідні гармонії. Порівнюємо такти: якщо в новому є чужі для старого звуки, а педаль тримає старі
+ * понад пів секунди після зміни, виходить каша. Судимо лише різкі сполучення, тож спільні акорди й довга педаль на одному басі не заважають.
+ */
+export function mudOf(ns, pedal) {
+  if (!pedal.length) return null; const has = ns.some((n) => n.hand === "L"), by = new Map(); for (const n of ns) if (!has || n.hand === "L") { if (!by.has(n.bar)) by.set(n.bar, []); by.get(n.bar).push(n); }
+  const bars = [...by.keys()].sort((a, b) => a - b), pc = (l) => new Set(l.map((n) => n.midi % 12)), mud = []; let all = 0;
+  for (let i = 1; i < bars.length; i++) { const a = by.get(bars[i - 1]), b = by.get(bars[i]), A = pc(a), B = pc(b), x = [...A].filter((m) => !B.has(m)), y = [...B].filter((m) => !A.has(m)); let half = 0, whole = 0; for (const m of x) for (const n of y) { const d = Math.min((m - n + 12) % 12, (n - m + 12) % 12); if (d === 1) half++; else if (d === 2) whole++; }
+    if (!half && whole < 2) continue; const t = Math.min(...b.map((n) => n.pt)), old = a.filter((n) => x.includes(n.midi % 12)), on = (n, [p, q]) => q > n.pt && p < Math.min(t, n.off ?? t); if (!old.some((n) => pedal.some((p) => on(n, p)))) continue; all++; if (old.some((n) => pedal.some((p) => on(n, p) && p[1] > t + 0.5))) mud.push(bars[i]); }
+  return all >= 2 ? { all, mud } : null;
+}
 
 /**
  * Розбір характеру. rep: результат гри в темпі з кабелю (vel 1–127, off). usual: звична сила людини в інших творах або null.
@@ -56,6 +68,7 @@ export function judgeCharacter(id, rep, score, { usual = null } = {}) {
   if (c.b) { const ds = []; for (const h of hands) { const f = [], r = []; for (const n of ns) if (n.hand === h && !(score.pickup && n.bar === 0)) (Math.abs(n.at + rep.from * sec - score.bars[n.bar].t * sec) < 0.02 ? f : r).push(n.vel); if (f.length >= 3 && r.length >= 4) ds.push(med(f) - med(r)); } if (ds.length) add("b", (Math.max(...ds) + 1) / 5, "Перша доля такту не виділяється. Поклади на неї вагу руки, решту зіграй легше."); }
   if (c.e) { const d = []; for (const h of hands) { const l = ns.filter((n) => n.hand === h && n.d <= 240).sort((a, b) => a.at - b.at); for (let i = 1; i < l.length; i++) if (l[i].step - l[i - 1].step === 1) d.push(Math.abs(l[i].vel - l[i - 1].vel)); } if (d.length >= 10) { const m = med(d); add("e", 1.8 - m / 9, "Швидкі ноти нерівні за силою: одні випирають, інші провалюються. Зіграй повільно й слухай кожну."); } }
   if (c.g) { const [a1, a2, b1, b2] = c.g, seg = (x, y) => ns.filter((n) => no(n.bar) >= x && no(n.bar) <= y), a = seg(a1, a2), b = seg(b1, b2); if (a.length >= 4 && b.length >= 4) { const d = med(b.map((n) => n.vel)) - med(a.map((n) => n.vel)); add("g", d / 10, `Такти ${b1}–${b2} мають бути помітно голосніші за такти ${a1}–${a2}. ${d < 3 ? "Зараз різниці майже немає." : "Різниця є, перебільш її."}`); } }
+  const md = mudOf(ns, pedal); if (md) add("ped", 1.1 - md.mud.length / md.all, `Педаль змішала сусідні акорди, ${md.mud.length > 1 ? "такти" : "такт"} ${md.mud.slice(0, 4).map(no).join(", ")}. Зіграй новий акорд, одразу підніми педаль і натисни знову.`);
   if (!items.length) return null; const worst = [...items].sort((a, b) => a.score - b.score)[0], sc = items.reduce((a, x) => a + Math.min(1, x.score / 0.8), 0) / items.length;
   return { w: c.w, items, score: Math.round(sc * 100) / 100, ok: items.every((x) => x.ok), say: worst.ok ? `${cap(c.w)}: саме так і прозвучало.` : worst.say, level: all };
 }

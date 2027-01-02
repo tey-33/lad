@@ -1,0 +1,13 @@
+import test from "node:test"; import assert from "node:assert/strict";
+import { pitchOf, midiOf, judgeSong, songItem, splitNotes } from "../js/core/voice.js"; import { rng } from "../js/core/theory.js";
+
+/** Голос: гармоніки, вібрато, шум і плавні переходи. */
+function voice(ms, { sr = 44100, dur = 0.5, gap = 0.04, off = 0, noise = 0.01, seed = 1 } = {}) { const r = rng(seed), o = []; let ph = 0, cur = ms[0] + off; for (const m of ms) { for (let i = 0; i < sr * dur; i++) { cur += (m + off - cur) * 0.0012; const f = 440 * 2 ** ((cur + 0.25 * Math.sin((2 * Math.PI * 5.5 * i) / sr) - 69) / 12); ph += (2 * Math.PI * f) / sr; o.push(0.12 * (0.5 * Math.sin(ph) + 0.8 * Math.sin(2 * ph) + 0.4 * Math.sin(3 * ph) + 0.2 * Math.sin(4 * ph)) + (r.int(0, 2000) / 1000 - 1) * noise); } for (let i = 0; i < sr * gap; i++) o.push((r.int(0, 2000) / 1000 - 1) * noise); } return Float32Array.from(o); }
+function trackOf(x, sr = 44100) { const t = []; for (let i = 0; i + 2048 <= x.length; i += 1200) { const f = pitchOf(x.subarray(i, i + 2048), sr); t.push({ t: i / sr, m: f ? midiOf(f) : null }); } return t; }
+test("спів: висота, октава не важлива, фальш і чужа тональність названі", () => {
+  for (const sr of [44100, 48000]) for (const m of [43, 50, 57, 64, 72, 79]) { const x = voice([m], { sr, noise: 0.005 }), f = pitchOf(x.subarray(9000, 11048), sr); assert.ok(f && Math.abs(midiOf(f) - m) < 0.6, `${sr} ${m} ${f && midiOf(f)}`); }
+  for (let L = 1; L <= 6; L++) for (let i = 0; i < 3; i++) { const w = songItem(L, rng(i * 31 + L)); for (const off of [0, -12]) { const j = judgeSong(trackOf(voice(w, { off, seed: i })), w); assert.ok(j && j.acc === 1, `рівень ${L} ${w} ${off} ${JSON.stringify(j?.notes.map((n) => +n.off.toFixed(2)))}`); } }
+  const w = [60, 62, 64, 62], wrong = judgeSong(trackOf(voice([60, 62, 66, 62])), w); assert.equal(wrong.acc, 0.75); assert.ok(/Нота 3 зависоко/.test(wrong.text), wrong.text); const sh = judgeSong(trackOf(voice(w, { off: 3 })), w); assert.equal(sh.acc, 0.7); assert.ok(/вища/.test(sh.text)); assert.equal(pitchOf(new Float32Array(2048), 44100), null); assert.equal(splitNotes([], 2), null);
+  const nz = rng(4), hiss = Float32Array.from({ length: 2048 }, () => (nz.int(0, 2000) / 1000 - 1) * 0.1); assert.equal(pitchOf(hiss, 44100), null);
+});
+test("спів: завдання без повторів поспіль, у межах голосу", () => { for (let L = 1; L <= 6; L++) for (let i = 0; i < 200; i++) { const w = songItem(L, rng(i * 7 + L)); assert.equal(w.length, L); w.slice(1).forEach((m, k) => assert.ok(m !== w[k] && Math.abs(m - w[k]) <= 9, String(w))); assert.ok(Math.min(...w) >= 55 && Math.max(...w) <= 78, String(w)); } });

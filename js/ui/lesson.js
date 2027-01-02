@@ -1,6 +1,6 @@
 // Програвач уроку: веде по кроках і повертає до невдалих перевірок.
-import { h, put, icon, pct } from "./dom.js";
-import { stage, tempoCtl, resultCard, doneNotes, reveal } from "./stage.js";
+import { h, put, icon, pct, dialog } from "./dom.js";
+import { stage, tempoCtl, resultCard, doneNotes, reveal, shiftBox, wrongText } from "./stage.js";
 import { Run, paperOf } from "./run.js";
 import { keyboard, fitRange } from "./keyboard.js";
 import { lessonById } from "../content/course.js";
@@ -22,15 +22,23 @@ import { audio, hush, sequence, load, note } from "../audio/sound.js";
 
 export const scoreOf = (d) => (typeof d === "string" ? getScore(d) : fit(d.tech ? techScore(...d.tech) : parseScore({ id: "x", title: "Вправа", tempo: 72, ...d })));
 
-/** only: лише ці кроки, коли надолужуємо пропущене. */
-export function openLesson(id, exit, { only = null } = {}) {
-  const L = lessonById[id]; if (!L) return exit(); const s = stage({ title: L.title, exit, dots: L.steps.length }), { i: i0, res } = only?.length ? { i: only[0], res: [] } : lessonAt(S.lessons[id], L.steps.length); let i = i0, sure = false, at = 0, sk = i0 && !only?.length ? [...(S.lessons[id]?.sk || [])] : [];
+const KIND = { say: "Пояснення", quiz: "Запитання", find: "Знайти клавішу", play: "Гра", rhythm: "Ритм", echo: "Повторити почуте", notes: "Ноти на швидкість", ear: "Слух", jam: "Гра із супроводом", trade: "Перекличка", sym: "Акорди за назвою", jear: "Джаз на слух", sight: "Читання з листа", mental: "Гра подумки" };
+/**
+ * only: лише ці кроки, коли надолужуємо пропущене. redo: один крок на вибір, після нього урок іде далі з місця st {i, res, sk}.
+ * list: одразу показати перелік кроків.
+ */
+export function openLesson(id, exit, { only = null, redo = null, st = null, list = false } = {}) {
+  const L = lessonById[id]; if (!L) return exit(); const s = stage({ title: L.title, exit, dots: L.steps.length }), { i: i0, res } = only?.length ? { i: only[0], res: [] } : st ? { i: st.i, res: [...st.res] } : lessonAt(S.lessons[id], L.steps.length); let i = redo ?? i0, sure = false, at = 0, sk = st ? [...st.sk] : i0 && !only?.length ? [...(S.lessons[id]?.sk || [])] : [];
   const save1 = (p) => { S.lessons[id] = { ...S.lessons[id], ...p, u: Date.now() }; save(); };
-  const next = (acc = 1) => { if (only?.length) { res[i] = acc; i = only[++at] ?? L.steps.length; return step(); } res[i] = acc; i++; save1({ at: i, res: Array.from(res, (x) => Math.round((x ?? 1) * 100) / 100), sk, day: dayKey() }); step(); };
+  const here = () => (redo === null ? { i, res: [...res], sk: [...sk] } : st), total = L.steps.length, num = h("button.step-b", { onclick: () => steps(), "aria-label": "Кроки уроку" }); if (!only?.length) s.title.after(num);
+  const goTo = (k) => { const p = here(); hush(); openLesson(id, exit, k === p.i ? { st: p } : { redo: k, st: p }); };
+  /** Перелік кроків: будь-який можна повторити чи подивитися наперед, місце в уроці не губиться. */
+  const steps = () => { const p = here(), d = dialog("Кроки уроку", h("p.soft", "Вибери будь-який. Після нього урок продовжиться з того самого місця."), h("ol.list.steps", L.steps.map((x, k) => h("li", h("button.item", { onclick: () => { d.close(); goTo(k); }, "aria-current": k === i ? "step" : null }, h("span.mark" + (k < p.i && !p.sk.includes(k) ? ".ok" : ""), k < p.i && !p.sk.includes(k) ? icon("check") : String(k + 1)), h("div", h("b", x.h || x.q || KIND[x.t]), h("span.soft", p.sk.includes(k) ? "Пропущено" : k === p.i ? "Урок зупинився тут" : KIND[x.t]))))))); };
+  const next = (acc = 1) => { if (redo !== null) { const r = [...st.res], skip = st.sk.filter((k) => k !== redo); if (redo < st.i) { r[redo] = Math.max(r[redo] ?? 0, acc); save1({ at: st.i, res: r, sk: skip, day: dayKey() }); } return openLesson(id, exit, { st: { i: st.i, res: r, sk: skip }, list: !st.i }); } if (only?.length) { res[i] = acc; i = only[++at] ?? L.steps.length; return step(); } res[i] = acc; i++; save1({ at: i, res: Array.from(res, (x) => Math.round((x ?? 1) * 100) / 100), sk, day: dayKey() }); step(); };
   /** Крок без інструмента: урок іде далі, а сам крок чекає у списку «Відпрацювати». */
-  const later = () => { if (only?.length) return exit("skip"); if (!sk.includes(i)) sk.push(i); next(0.5); };
+  const later = () => { if (only?.length) return exit("skip"); if (redo !== null) return openLesson(id, exit, { st }); if (!sk.includes(i)) sk.push(i); next(0.5); };
   const step = () => {
-    while (sure && L.steps[i]?.t === "say") { res[i] = 1; i++; } if (i >= L.steps.length) return end(); s.setDots(L.steps.length, i); const x = L.steps[i];
+    while (sure && L.steps[i]?.t === "say") { res[i] = 1; i++; } if (i >= L.steps.length) return end(); s.setDots(total, i); num.textContent = `${i + 1} з ${total}`; const x = L.steps[i];
     if (x.t === "say") return sayStep(x); if (x.t === "quiz") { const o = rng(id + i).shuffle(x.opts); return choice(s, { q: x.q, opts: o, right: o.indexOf(x.opts[0]), why: x.why, seq: x.seq, gap: x.gap }, next); }
     if (x.t === "echo") return echoTask(s, { seq: x.seq, h: x.h }, next); if (x.t === "notes") return notesDrill(s, { ids: x.ids, n: x.n, title: x.h }, (r) => next(r.acc));
     if (x.t === "rhythm") return rhythmTask(s, { score: scoreOf(x.def), h: x.h }, (r) => { nudge(S, "rhythm", L.level, r.acc); next(r.acc); });
@@ -51,8 +59,8 @@ export function openLesson(id, exit, { only = null } = {}) {
   const playStep = (x) => {
     s.clear(); s.help(x.mode === "wait" ? "wait" : "tempo", true); const score = scoreOf(x.def), paper = h("div.paper"), msg = h("p.msg", x.mode === "wait" ? "Грай у своєму темпі." : `Спершу послухай удари, потім грай разом із ними. Зашвидко? Зменш темп.`), out = h("div"), pid = typeof x.def === "string" ? x.def : null; let tries = 0, bpm = x.bpm || 60, hints = x.hints;
     put(s.body, h("h2", x.h), msg, paper, out); const run = (s.run = new Run(paper, s.kb, { score, hand: x.hand || "both", from: x.from || 0, to: x.to ?? score.bars.length - 1, hints, fingers: x.mode === "wait" || hints > 0 }));
-    const cb = { count: (n) => { msg.className = "msg"; msg.textContent = n || ""; }, wrong: (r) => { s.beat(); msg.className = "msg bad"; msg.textContent = r.kind === "octave" ? "Та сама нота, інша октава." : "Інша клавіша."; }, step: () => { s.beat(); msg.textContent = ""; }, done: (rep) => {
-      s.beat(); doneNotes(rep); tries++; const good = rep.score >= (x.mode === "wait" ? 0.75 : 0.8) && (rep.stops?.length || 0) < 2; msg.className = "msg"; msg.textContent = "";
+    const cb = { count: (n) => { msg.className = "msg"; msg.textContent = n || ""; }, wrong: (r) => { s.beat(); msg.className = "msg bad"; msg.textContent = wrongText(r); }, step: () => { s.beat(); msg.textContent = ""; }, done: (rep) => {
+      s.beat(); if (rep.shift) { msg.className = "msg"; msg.textContent = ""; put(out, shiftBox(rep.shift)); idle(); return reveal(out); } doneNotes(rep); tries++; const good = rep.score >= (x.mode === "wait" ? 0.75 : 0.8) && (rep.stops?.length || 0) < 2; msg.className = "msg"; msg.textContent = "";
       if (x.mode === "tempo") nudge(S, "play", L.level, rep.score);
       if (pid) { const p = { on: true, last: Date.now() }, k = score.usesL && (x.hand || "both") !== "both" ? x.hand : "both"; p[k] = Math.max(piece(pid)[k] || 0, rep.score); if (x.mode === "tempo" && good && k === "both" && x.to === undefined) p.tempo = Math.max(piece(pid).tempo || 0, bpm / score.tempo); if (x.addPiece && !piece(pid).card) p.card = review(null, 2); patchPiece(pid, p); if (fullOf(pid) !== pid) { adopt(pid); save(); } }
       const w = !good && x.mode === "tempo" ? weakSpot(rep, score.bars.length) : null;
@@ -64,6 +72,7 @@ export function openLesson(id, exit, { only = null } = {}) {
     idle();
   };
   const end = () => {
+    num.remove();
     if (only?.length) { const a = only.map((k) => res[k] ?? 0), acc = a.reduce((x, y) => x + y, 0) / a.length, old = S.lessons[id] || {}; track({ did: `lesson:${id}`, blocks: 1 }); save1({ acc: Math.max(old.acc || 0, Math.min(1, (old.acc || 0) + (acc - 0.5) * (a.length / L.steps.length))) }); s.clear(); s.kb.hidden = true;
       put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", "Відпрацьовано"), h("p", `Пропущене з уроку «${L.title}» тепер зіграно, точність ${pct(acc)}.`))); return put(s.tools, h("button.btn.main", { onclick: () => exit() }, "Готово")); }
     const graded = res.filter((_, j) => L.steps[j]?.t !== "say"), acc = graded.length ? graded.reduce((a, b) => a + (b ?? 1), 0) / graded.length : 1; const old = S.lessons[id] || {}, same = old.done && dayKey(old.done) === dayKey(); save1({ done: Date.now(), n: (old.n || 0) + (same ? 0 : 1), at: 0, res: [], sk: [], acc: same ? Math.max(old.acc || 0, acc) : acc }); track({ did: `lesson:${id}`, blocks: 1 }); if (sk.length) { owe(S, { id: `lesson:${id}`, kind: "lesson", lesson: id, steps: sk, title: L.title, min: Math.max(2, sk.length * 2) }, hasPiano() ? "time" : "piano"); save(); }
@@ -71,5 +80,5 @@ export function openLesson(id, exit, { only = null } = {}) {
     put(s.body, h("div.mid.panel.stack", { style: { "max-width": "600px" } }, h("h2", L.theory ? "Тему пройдено" : "Урок пройдено"), h("p", L.theory ? `Правильних відповідей ${pct(acc)}. Тепер вправи питатимуть і про це.` : `Точність уроку ${pct(acc)}.`), pc ? h("p", fullOf(pc) !== pc ? `«${getScore(fullOf(pc)).title}» додано до твоїх творів, уже повністю. Далі заняття вестиме частинами.` : `«${getScore(pc).title}» додано до твоїх творів. Завтра план запропонує зіграти на холодну.`) : null, sk.length ? h("p", "Пропущені вправи чекають на головній у списку «Відпрацювати».") : null, bad.length ? h("p.soft", `Варто повторити: ${bad.map(([x]) => (x.h || x.q).replace(/[.?:]$/, "").replace(/^./, (c) => c.toLowerCase())).slice(0, 3).join("; ")}.`) : null));
     put(s.tools, bad.length ? h("button.btn", { onclick: () => { i = bad[0][1]; step(); } }, "Повторити слабке") : null, nx ? h("button.btn", { onclick: () => openLesson(nx.id, exit) }, `Далі: ${nx.title}`) : null, h("button.btn.main", { onclick: () => exit() }, "Готово"));
   };
-  step();
+  step(); if (list) steps();
 }

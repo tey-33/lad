@@ -1,7 +1,7 @@
 // Робота над твором: вільна гра, підказаний наступний крок, тренер складного місця.
 import { h, put, icon, seg, toast, pct, dialog } from "./dom.js";
 import { wordsOf } from "../core/character.js";
-import { stage, soulOf, tempoCtl, resultCard, doneNotes, closeStage, reveal } from "./stage.js";
+import { stage, soulOf, tempoCtl, resultCard, doneNotes, closeStage, reveal, shiftBox, wrongText } from "./stage.js";
 import { Run } from "./run.js";
 import { weakSpot, heatOf, PassageCoach } from "../core/evaluate.js";
 import { review, dayNum } from "../core/srs.js";
@@ -61,11 +61,12 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
     const go = () => {
       put(out); say(""); s.beat(); if (run.state !== "idle") { run.stop(); say("Зупинено."); return drawTools(); }
       run.set({ hand: st.hand, from: st.from, to: st.to, hints: st.hints, fingers: st.hints > 0 });
-      const cb = { count: (n) => say(n ? String(n) : ""), wrong: (r) => { s.beat(); say(r.kind === "octave" ? "Та сама нота, інша октава." : "Інша клавіша.", "bad"); }, step: () => { s.beat(); say(""); }, done: (rep) => { s.beat(); finish(rep); } };
+      const cb = { count: (n) => say(n ? String(n) : ""), wrong: (r) => { s.beat(); say(wrongText(r), "bad"); }, step: () => { s.beat(); say(""); }, done: (rep) => { s.beat(); finish(rep); } };
       if (st.mode === "wait") { run.wait(cb); say("Зіграй виділену ноту. Застосунок чекає."); } else run.tempo(st.bpm, cb, { echoHand: st.hand !== "both" });
       drawTools();
     };
     const finish = (rep) => {
+      if (rep.shift) { put(out, shiftBox(rep.shift)); say(""); drawTools(); return reveal(out); }
       doneNotes(rep); const whole = st.from === 0 && st.to === last, was = free ? null : task, p = { ...piece(id) }, k = !two ? "both" : st.hand;
       const w = weakSpot(rep, score.bars.length, p.heat); p.heat = heatOf(p.heat, rep); p.cnt = p.cnt?.d === today ? { d: today, n: p.cnt.n + (whole ? 1 : 0) } : { d: today, n: whole ? 1 : 0 };
       if (rep.mode === "wait" && rep.pace && k === "both") p.pace = rep.pace;

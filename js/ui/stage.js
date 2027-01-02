@@ -3,7 +3,7 @@ import { h, put, icon, pct, dialog, toast } from "./dom.js";
 import { input, listen, startMidi, startMic, stopMic, midiSupported, onInputChange, setSens } from "../audio/input.js";
 import { audio, awake } from "../audio/sound.js"; import { link, linkSupported, startHost, startGuest, unlink, routeSound } from "../audio/link.js";
 import { track, local, saveLocal } from "../core/store.js";
-import { advice } from "../core/evaluate.js"; import { judgeCharacter, usualOf } from "../core/character.js"; import { barNo } from "../core/score.js"; import { noteName, spell } from "../core/theory.js";
+import { advice } from "../core/evaluate.js"; import { judgeCharacter, usualOf } from "../core/character.js"; import { shiftTitle, shiftText, shiftHint } from "../core/shift.js"; import { barNo } from "../core/score.js"; import { noteName, spell } from "../core/theory.js";
 import { legend, helpDialog, firstTime } from "./explain.js"; import { onMark } from "./keyboard.js";
 
 let live = null;
@@ -91,6 +91,9 @@ export function resultCard(rep, { title, extra, score } = {}) {
   return h("div.res.panel", h("h2", name), h("div.scores", h("div", h("b.num", pct(rep.pitch)), h("span", "правильні ноти")), rep.rhythm !== null ? h("div", h("b.num", pct(rep.rhythm)), h("span", "вчасно")) : null,
     rep.spreadMs !== undefined && rep.total > 3 ? h("div", h("b.num", `${rep.spreadMs} мс`), h("span", "розкид у ритмі")) : null), tips.length ? h("ul.tips", tips.map((t) => h("li", t))) : null, soul ? soulBox(soul) : null, extra);
 }
+/** Усю гру зсунуто на кілька півтонів: це не помилки, тож пояснюємо й не рахуємо. */
+export const shiftBox = (d) => h("div.res.panel.stack", h("h2", shiftTitle(d)), h("p", shiftText(d)));
+export const wrongText = (r) => (r.shift ? shiftHint(r.shift) : r.kind === "octave" ? "Та сама нота, інша октава." : "Інша клавіша.");
 /** Показати результат цілком, коли панель кнопок уже змінила висоту. */
 export const reveal = (el) => requestAnimationFrame(() => el.scrollIntoView({ block: "end" }));
 export const doneNotes = (rep) => track({ notes: rep.total, ok: Math.round(rep.total * rep.pitch) });

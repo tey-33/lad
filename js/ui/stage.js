@@ -1,14 +1,14 @@
 // Екран вправи на все вікно та спільні блоки: темп, результат, вибір способу гри.
 import { h, put, icon, pct, dialog, toast } from "./dom.js";
 import { input, startMidi, startMic, stopMic, midiSupported, onInputChange, setSens } from "../audio/input.js";
-import { audio } from "../audio/sound.js";
+import { audio, awake } from "../audio/sound.js"; import { link, linkSupported, startHost, startGuest, unlink, routeSound } from "../audio/link.js";
 import { track, local, saveLocal } from "../core/store.js";
 import { advice } from "../core/evaluate.js";
 import { legend, helpDialog, firstTime } from "./explain.js"; import { onMark } from "./keyboard.js";
 
 let live = null;
 export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
-  closeStage(); document.body.classList.add("stage");
+  closeStage(); document.body.classList.add("stage"); awake("stage", true);
   const el = document.getElementById("main"), t0 = Date.now();
   const s = { cleanup: [], t0, last: Date.now(), active: 0 };
   s.title = h("h1", title); s.dots = h("div.dots", { "aria-hidden": "true" }); s.setDots = (n, p) => put(s.dots, Array.from({ length: n }, (_, i) => h(`i${i < p ? ".d" : i === p ? ".c" : ""}`)));
@@ -29,25 +29,41 @@ export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
   s.clear = () => { put(s.body); put(s.tools); put(s.kb); s.legend.clear(); s.run?.destroy(); s.run = null; for (const f of s.once || []) f(); s.once = []; s.tools.hidden = false; s.kb.hidden = false; };
   s.once = []; live = s; return s;
 }
-export function closeStage() { if (!live) return; const s = live; live = null; s.run?.destroy(); for (const f of [...(s.once || []), ...s.cleanup]) f(); document.body.classList.remove("stage"); }
+export function closeStage() { if (!live) return; const s = live; live = null; s.run?.destroy(); for (const f of [...(s.once || []), ...s.cleanup]) f(); document.body.classList.remove("stage"); awake("stage", false); }
 export const liveStage = () => live;
 
 const SRC = { midi: ["plug", "MIDI"], mic: ["mic", "Мікрофон"], touch: ["keys", "Екран"] };
-export function chip(b) { const [i, t] = SRC[input.source]; return put(b, h(`span.led${input.source !== "touch" ? ".on" : ""}`), icon(i), h("span", t)); }
+export function chip(b) { const look = link.role === "guest" && link.state === "wait", [i, t] = look ? ["plug", "Шукаю ПК"] : input.remote ? ["plug", "Через ПК"] : SRC[input.source]; return put(b, h(`span.led${look ? ".err" : input.source !== "touch" ? ".on" : ""}`), icon(i), h("span", t)); }
+const wayText = () => (link.way === null ? "" : ` Натискання доходить за ${link.way < 1 ? "1" : Math.round(link.way)} мс.${link.way > 25 ? " Це забагато: підійди ближче до роутера або ввімкни Wi-Fi 5 ГГц." : ""}`);
+/** Комп'ютер із кабелем віддає екран телефонові. Поки вікно відкрите, натискання йдуть туди. */
+export function hostDialog() {
+  const st = h("p"), d = dialog("Екран на телефоні", h("div.row.linkst", h("span.led"), st),
+    h("ol.tips", h("li", "Відкрий «Лад» на телефоні в тій самій мережі Wi-Fi."), h("li", "Натисни там кнопку вгорі праворуч."), h("li", "У рядку «Кабель через комп'ютер» натисни «Під'єднати».")),
+    h("p.soft.small", "Не закривай це вікно й кришку ноутбука. Звук твоєї гри вибирають на телефоні: його може давати інструмент або цей комп'ютер."));
+  let wl; navigator.wakeLock?.request("screen").then((w) => { wl = w; }).catch(() => {});
+  const led = d.querySelector(".led"), draw = () => { led.className = `led${link.state === "on" ? " on" : link.error ? " err" : ""}`; st.textContent = link.error || (link.state === "on" ? `Телефон під'єднано.${wayText()}` : "Чекаю на телефон"); };
+  const un = onInputChange(draw), id = setInterval(draw, 1000); startHost(); draw();
+  d.addEventListener("close", () => { un(); clearInterval(id); wl?.release?.().catch?.(() => {}); unlink(); });
+}
 
 export function sourceDialog(after) {
-  const list = h("div.stack"), ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); let raf, d;
+  const list = h("div.stack"), droid = /Android/.test(navigator.userAgent), ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); let raf, d;
+  const pcT = () => link.error || (input.remote ? `Під'єднано.${wayText()}` : link.role === "guest" ? "Шукаю комп'ютер. Там має бути відкрито вікно «Екран на телефоні»." : "Кабель у ноутбуці, а екран тут. На ноутбуці відкрий «Лад», натисни «MIDI» вгорі, потім «Показувати на телефоні».");
   const draw = () => {
     const micT = { off: "Для акустичного піаніно й будь-якого синтезатора. Звук обробляється на пристрої й нікуди не надсилається.", asking: "Дозволь доступ до мікрофона у вікні браузера.", denied: "Браузер не дав доступу. Дозволь мікрофон для цього сайту в налаштуваннях браузера й спробуй знову.", unsupported: "Цей браузер не дає доступу до мікрофона.", error: "Мікрофон не запустився. Можливо, його зайняв інший застосунок.", on: "Слухає. Зіграй ноту: смужка має рухатися." }[input.micState];
-    const midiT = !midiSupported() ? (ios ? "На iPhone та iPad Safari не підтримує MIDI. Увімкни мікрофон або грай з комп'ютера чи Android." : "Цей браузер не підтримує MIDI. Підійдуть Chrome або Edge.") : { idle: "Найточніший спосіб: видно силу й тривалість кожної ноти. Під'єднай інструмент кабелем USB.", none: "Дозвіл є, але інструмента не видно. Увімкни його й під'єднай кабель.", denied: "Браузер не дав доступу до MIDI. Дозволь його в налаштуваннях сайту.", on: `Під'єднано: ${input.midiNames.join(", ")}.` }[input.midiState];
-    const row = (k, name, text, btn) => h("div.set", h("div", h("h3", name, input.source === k ? h("span.tag", { style: { "margin-left": "8px" } }, "зараз") : null), h("p.soft.small", text)), btn);
+    const midiT = !midiSupported() ? (ios ? "iPhone та iPad кабелю не приймають. Під'єднай його до комп'ютера й вибери «Кабель через комп'ютер» нижче." : "Цей браузер не підтримує MIDI. Підійдуть Chrome або Edge.") : { idle: `Найточніший спосіб: видно силу й тривалість кожної ноти. Під'єднай інструмент кабелем USB.${droid ? " Телефон теж може прийняти кабель: через перехідник USB-C (OTG)." : ""}`, none: "Дозвіл є, але інструмента не видно. Увімкни його й під'єднай кабель.", denied: "Браузер не дав доступу до MIDI. Дозволь його в налаштуваннях сайту.", on: `Під'єднано: ${input.midiNames.join(", ")}.` }[input.midiState];
+    const row = (k, name, text, btn) => h("div.set", h("div", h("h3", name, (input.remote ? "pcmidi" : input.source) === k ? h("span.tag", { style: { "margin-left": "8px" } }, "зараз") : null), h("p.soft.small", text)), btn);
     put(list,
-      row("midi", "Кабель USB (MIDI)", midiT, midiSupported() ? h("button.btn", { onclick: async () => { audio(); if (input.midiState === "on") { input.source = "midi"; draw(); } else { await startMidi(); draw(); } } }, input.midiState === "on" ? "Вибрати" : "Під'єднати") : null),
-      input.midiState === "on" && input.source === "midi" ? h("div.stack", h("div.row", h("span", "Твою гру озвучує"), h("div.seg", { role: "group", "aria-label": "Твою гру озвучує" }, [[false, "Інструмент"], [true, "Застосунок"]].map(([v, t]) => h("button", { "aria-pressed": String(!!local.ownSound === v), onclick: () => { local.ownSound = v; saveLocal(); draw(); } }, t)))),
+      input.remote ? null : row("midi", "Кабель USB (MIDI)", midiT, midiSupported() ? h("button.btn", { onclick: async () => { audio(); if (link.role) unlink(true); if (input.midiState === "on") { input.source = "midi"; draw(); } else { await startMidi(); draw(); } } }, input.midiState === "on" ? "Вибрати" : "Під'єднати") : null),
+      input.midiState === "on" && !input.remote ? h("div.set", h("div", h("h3", "Екран на телефоні"), h("p.soft.small", "Кабель лишається тут, а ноти й вправи видно на телефоні.")), h("button.btn", { onclick: () => { d.close(); hostDialog(); } }, "Показувати на телефоні")) : null,
+      input.midiState !== "on" && linkSupported() ? row("pcmidi", "Кабель через комп'ютер", pcT(), h("button.btn", { disabled: link.role === "guest" && link.state === "wait", onclick: () => { audio(); if (input.remote) { unlink(true); return; } stopMic(); startGuest(); } }, input.remote ? "Від'єднати" : "Під'єднати")) : null,
+      input.source === "midi" && !input.remote && input.midiState === "on" ? h("div.stack", h("div.row", h("span", "Твою гру озвучує"), h("div.seg", { role: "group", "aria-label": "Твою гру озвучує" }, [[false, "Інструмент"], [true, "Застосунок"]].map(([v, t]) => h("button", { "aria-pressed": String(!!local.ownSound === v), onclick: () => { local.ownSound = v; saveLocal(); draw(); } }, t)))),
         h("p.soft.small", local.ownSound ? "Навушники встроми в цей пристрій: почуєш і свою гру, і метроном, і приклади. Гучність синтезатора зведи до нуля, щоб звук не двоївся." : "Навушники встроми в інструмент: почуєш свою гру. Метроном і приклади гратиме цей пристрій.")) : null,
-      row("mic", "Мікрофон", micT, h("button.btn", { onclick: async () => { audio(); if (input.micState === "on") stopMic(); else await startMic(); draw(); } }, input.micState === "on" ? "Вимкнути" : "Увімкнути")),
+      input.remote ? h("div.stack", h("div", h("p", { style: { "margin-bottom": "6px" } }, "Твою гру озвучує"), h("div.seg.fit", { role: "group", "aria-label": "Твою гру озвучує" }, [[false, "Інструмент"], ["pc", "Комп'ютер"], [true, "Телефон"]].map(([v, t]) => h("button", { "aria-pressed": String((local.ownSound || false) === v), onclick: () => { local.ownSound = v; saveLocal(); routeSound(); draw(); } }, t)))),
+        h("p.soft.small", { false: "Без жодної затримки. Навушники встроми в інструмент. Метроном і приклади гратиме телефон.", pc: "Навушники встроми в комп'ютер: там буде і твоя гра, і метроном, і приклади. Гучність синтезатора зведи до нуля.", true: "Навушники встроми в телефон, гучність синтезатора зведи до нуля. Тут затримка найбільша: телефони озвучують натискання повільніше за комп'ютер." }[String(local.ownSound || false)])) : null,
+      row("mic", "Мікрофон", micT, h("button.btn", { onclick: async () => { audio(); if (link.role) unlink(true); if (input.micState === "on") stopMic(); else await startMic(); draw(); } }, input.micState === "on" ? "Вимкнути" : "Увімкнути")),
       input.micState === "on" ? h("div.stack", h("div.meter", h("i", { id: "lvl" })), h("label.row.small", "Чутливість", h("input", { type: "range", min: 0.5, max: 2.5, step: 0.1, value: local.sens, oninput: (e) => { local.sens = +e.target.value; setSens(local.sens); saveLocal(); } }))) : null,
-      row("touch", "Клавіші на екрані", "Працює будь-де. На комп'ютері грай також літерами: A S D F G H J K, чорні W E T Y U.", h("button.btn", { onclick: () => { stopMic(); input.source = "touch"; draw(); d.close(); } }, "Вибрати")));
+      row("touch", "Клавіші на екрані", "Працює будь-де. На комп'ютері грай також літерами: A S D F G H J K, чорні W E T Y U.", h("button.btn", { onclick: () => { stopMic(); if (link.role) unlink(true); input.source = "touch"; draw(); d.close(); } }, "Вибрати")));
   };
   draw(); const un = onInputChange(draw); d = dialog("На чому граєш", list);
   const lv = () => { const e = document.getElementById("lvl"); if (e) e.style.width = `${Math.min(100, Math.sqrt(input.level) * 260)}%`; raf = requestAnimationFrame(lv); }; lv();

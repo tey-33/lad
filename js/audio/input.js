@@ -2,17 +2,17 @@
 // Час події t: секунди аудіогодинника в момент, коли людина почула б ідеально вчасний звук.
 
 import { local } from "../core/store.js";
-import { audio, heard, note, release, snd } from "./sound.js";
+import { audio, heard, heardAt, note, release, snd } from "./sound.js";
 import { Detector } from "./detector.js";
 import { Gate } from "./gate.js";
 
 const gate = new Gate(); snd.onPlay = (m, t, id) => gate.played(m, t, id !== null);
 
 const subs = new Set();
-export const input = { source: "touch", midi: null, midiNames: [], mic: null, micState: "off", level: 0, midiState: "idle", latency: 0 };
+export const input = { source: "touch", midi: null, midiNames: [], mic: null, micState: "off", level: 0, midiState: "idle", latency: 0, remote: false, bridge: null };
 export const listen = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 const watchers = new Set(); export const onInputChange = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
-const changed = () => { for (const f of watchers) f(input); };
+const changed = () => { for (const f of watchers) f(input); }; export const inputChanged = changed;
 const emit = (e) => { for (const f of [...subs]) f(e); };
 
 export function press(m, src = "touch", vel = 0.7, t = heard()) { if (src !== "mic") note(m, { id: `k${m}`, dur: 0, vel }); emit({ type: "on", midi: m, vel, t, src }); }
@@ -28,20 +28,31 @@ export async function startMidi() {
       input.midiNames = [];
       for (const p of acc.inputs.values()) { if (p.state === "disconnected") continue; input.midiNames.push(p.name || "MIDI"); p.onmidimessage = onMidi; }
       input.midiState = input.midiNames.length ? "on" : "none";
-      if (input.midiNames.length) input.source = "midi"; else if (input.source === "midi") input.source = "touch";
+      if (input.remote); else if (input.midiNames.length) input.source = "midi"; else if (input.source === "midi") input.source = "touch";
       changed();
     };
     acc.onstatechange = wire; wire();
     return input.midiNames.length > 0;
   } catch { input.midiState = "denied"; changed(); return false; }
 }
-let pedal = false; const sustained = new Set();
-function onMidi(e) {
-  const [st, a, b] = e.data, c = st & 0xf0, lag = Math.max(0, Math.min(0.2, (performance.now() - e.timeStamp) / 1000)) || 0, t = heard() - lag;
-  if (c === 0x90 && b > 0) { sustained.delete(a); !local.ownSound ? emit({ type: "on", midi: a, vel: b / 127, t, src: "midi" }) : press(a, "midi", b / 127, t); }
-  else if (c === 0x80 || (c === 0x90 && !b)) { emit({ type: "off", midi: a, t, src: "midi" }); if (pedal) sustained.add(a); else release(`k${a}`); }
+let pedal = false; const sustained = new Set(), downs = new Set();
+/** Озвучити подію MIDI тут: клавіша, відпускання, педаль. */
+export function sound(c, a, b) {
+  if (c === 0x90 && b > 0) { sustained.delete(a); note(a, { id: `k${a}`, dur: 0, vel: b / 127 }); }
+  else if (c === 0x80 || c === 0x90) { if (pedal) sustained.add(a); else release(`k${a}`); }
   else if (c === 0xb0 && a === 64) { pedal = b >= 64; if (!pedal) { for (const m of sustained) release(`k${m}`); sustained.clear(); } }
 }
+/** Хто грає вголос: false інструмент, true цей пристрій, "pc" комп'ютер із кабелем (лише коли він передає натискання сюди). */
+const ownHere = () => local.ownSound === true || (local.ownSound === "pc" && !input.remote);
+/** Подія MIDI, що сталася в мить stamp за performance.now(): з кабелю тут або з комп'ютера через link.js. */
+export function feed([st, a, b], stamp) {
+  const c = st & 0xf0, p = performance.now(), t = heardAt(Math.min(p, Math.max(p - 500, stamp || p))), on = c === 0x90 && b > 0;
+  if (!on || ownHere()) sound(c, a, b);
+  if (on) { downs.add(a); emit({ type: "on", midi: a, vel: b / 127, t, src: "midi" }); } else if (c === 0x80 || c === 0x90) { downs.delete(a); emit({ type: "off", midi: a, t, src: "midi" }); }
+}
+const onMidi = (e) => (input.bridge ? input.bridge(e.data, e.timeStamp) : feed(e.data, e.timeStamp));
+/** Зв'язок урвався: нічого не має лишитися натиснутим. */
+export function silence(tell) { pedal = false; for (const m of sustained) release(`k${m}`); sustained.clear(); for (const m of [...snd.live.keys()]) release(m); if (tell) for (const m of [...downs]) emit({ type: "off", midi: m, t: heard(), src: "midi" }); downs.clear(); }
 
 /* ---------- Мікрофон ---------- */
 export async function startMic() {

@@ -1,9 +1,9 @@
 // Звук: рояль із записів (Salamander Grand, Alexander Holm, CC BY 3.0) і метроном.
 
-import { mod } from "../core/theory.js";
+import { mod } from "../core/theory.js"; import { Low } from "../core/pipe.js";
 
 const NAMES = { 0: "C", 3: "Ds", 6: "Fs", 9: "A" };
-export const snd = { ctx: null, ready: false, vol: 1, bank: new Map(), live: new Map(), loading: null, band: null };
+export const snd = { ctx: null, ready: false, vol: 1, bank: new Map(), live: new Map(), loading: null, band: null, far: null }; // far: звук іде на інший пристрій, див. link.js
 const BASE = new URL("../../assets/piano/", import.meta.url).href;
 
 export function audio() {
@@ -13,13 +13,23 @@ export function audio() {
     snd.master = ctx.createGain(); snd.master.gain.value = 0.9 * snd.vol;
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.003;
     snd.master.connect(comp); comp.connect(ctx.destination);
-    snd.click = ctx.createGain(); snd.click.connect(ctx.destination);
+    snd.click = ctx.createGain(); snd.click.connect(ctx.destination); if (wake.size) hum();
   }
   if (snd.ctx.state !== "running") snd.ctx.resume().catch(() => {});
   return snd.ctx;
 }
+// Після 30 с тиші Chrome вимикає звуковий пристрій, і на Windows аудіогодинник відстає на третину (0,64 с за секунду).
+// Тоді гра без метронома здавалася б нерівною. Поки триває вправа, подаємо нечутний сигнал (-100 дБ), щоб годинник не збивався.
+const wake = new Set(); let hums = null;
+function hum() { if (hums || !snd.ctx) return; hums = snd.ctx.createConstantSource(); hums.offset.value = 1e-5; hums.connect(snd.ctx.destination); hums.start(); }
+export function awake(why, on) { on ? wake.add(why) : wake.delete(why); if (wake.size) hum(); else if (hums) { hums.stop(); hums.disconnect(); hums = null; } }
 /** Час у шкалі того, що людина чує: на нього рівняємо натискання. */
 export const heard = () => (snd.ctx ? snd.ctx.currentTime - (snd.ctx.outputLatency || snd.ctx.baseLatency || 0) : 0);
+
+/** performance.now() мінус аудіогодинник, мс. Аудіогодинник іде сходинками до 10 мс, тож беремо найменше з кількох замірів. */
+const low = new Low(); export const skew = () => low.add(performance.now() - snd.ctx.currentTime * 1000);
+/** heard() для події, що сталася в мить stamp за performance.now(). */
+export const heardAt = (stamp) => (snd.ctx ? (stamp - skew()) / 1000 - (snd.ctx.outputLatency || snd.ctx.baseLatency || 0) : 0);
 
 export function load() {
   if (snd.loading) return snd.loading;
@@ -32,7 +42,7 @@ export function load() {
 }
 
 export function note(m, { at = 0, dur = 1.2, vel = 0.7, id = null } = {}) {
-  const ctx = audio(), t = Math.max(ctx.currentTime, at || 0); snd.onPlay?.(m, t, id); let src;
+  const ctx = audio(), t = Math.max(ctx.currentTime, at || 0); snd.onPlay?.(m, t, id); let src; if (snd.far) return farNote(m, t, dur, vel, id);
   let best = null; for (const k of snd.bank.keys()) if (best === null || Math.abs(k - m) < Math.abs(best - m)) best = k;
   const g = ctx.createGain(), amp = 0.25 + 0.75 * vel;
   if (best !== null && Math.abs(best - m) < 13) { src = ctx.createBufferSource(); src.buffer = snd.bank.get(best); src.playbackRate.value = 2 ** ((m - best) / 12); g.gain.setValueAtTime(amp, t); }
@@ -45,12 +55,16 @@ export function note(m, { at = 0, dur = 1.2, vel = 0.7, id = null } = {}) {
   voices.add(h); src.onended = () => voices.delete(h);
   return h;
 }
-const voices = new Set();
+const voices = new Set(); let fars = 0;
+function farNote(m, t, dur, vel, id) {
+  const g = ++fars, far = snd.far, h = { stop: () => far({ o: "x", g }), end: t + (dur || 6) }; far({ o: "n", g, m, t, d: dur, v: Math.round(vel * 100) / 100 });
+  if (id !== null) { snd.live.get(id)?.stop(); snd.live.set(id, h); } return h;
+}
 export const release = (id) => { snd.live.get(id)?.stop(); snd.live.delete(id); };
-export function hush() { snd.band?.(); snd.band = null; for (const v of voices) v.stop(); voices.clear(); snd.live.clear(); if (snd.click) { const ctx = snd.ctx; snd.click.disconnect(); snd.click = ctx.createGain(); snd.click.connect(ctx.destination); } }
+export function hush() { snd.far?.({ o: "h" }); snd.band?.(); snd.band = null; for (const v of voices) v.stop(); voices.clear(); snd.live.clear(); if (snd.click) { const ctx = snd.ctx; snd.click.disconnect(); snd.click = ctx.createGain(); snd.click.connect(ctx.destination); } }
 
 export function click(at, strong) {
-  const ctx = audio(), o = ctx.createOscillator(), g = ctx.createGain(), t = Math.max(at, ctx.currentTime);
+  const ctx = audio(); if (snd.far) return snd.far({ o: "c", t: Math.max(at, ctx.currentTime), s: !!strong }); const o = ctx.createOscillator(), g = ctx.createGain(), t = Math.max(at, ctx.currentTime);
   o.type = "square"; o.frequency.value = strong ? 2350 : 1650; g.gain.setValueAtTime(strong ? 0.16 : 0.09, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.035);
   o.connect(g); g.connect(snd.click); o.start(t); o.stop(t + 0.05);
 }

@@ -24,12 +24,13 @@ const KIT = {
   kick(c, o, t, v) { tone(c, o, t, { f: 105, f2: 48, g: 0.75 * v, d: 0.19 }); },
 };
 export function bassNote(ctx, out, m, t, d, v) {
+  if (snd.far) return snd.far({ o: "b", m, t, d, v });
   const f = 440 * 2 ** ((m - 69) / 12), fl = ctx.createBiquadFilter(), g = ctx.createGain(); fl.type = "lowpass"; fl.Q.value = 1; fl.frequency.setValueAtTime(1500, t); fl.frequency.exponentialRampToValueAtTime(420, t + 0.18);
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.42 * v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.2 * v, t + 0.2); g.gain.setValueAtTime(0.2 * v, t + Math.max(0.21, d - 0.04)); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.27, d + 0.05));
   for (const [ty, k, a] of [["triangle", 1, 1], ["sine", 2, 0.34], ["sine", 3, 0.13]]) { const o = ctx.createOscillator(), w = ctx.createGain(); o.type = ty; o.frequency.setValueAtTime(f * k * 0.985, t); o.frequency.linearRampToValueAtTime(f * k, t + 0.03); w.gain.value = a; o.connect(w); w.connect(fl); o.start(t); o.stop(t + Math.max(0.3, d + 0.08)); }
   fl.connect(g); g.connect(out); hiss(ctx, out, t, { f: 900, q: 0.7, g: 0.05 * v, d: 0.03 });
 }
-export function hitDrum(ctx, out, k, t, v) { KIT[k](ctx, out, t, v); }
+export function hitDrum(ctx, out, k, t, v) { snd.far ? snd.far({ o: "d", k, t, v }) : KIT[k](ctx, out, t, v); }
 
 /** events: [{b, k, m|ms, d, v}] у долях; t0: час першої долі; spb: секунд на долю; loop: довжина кола в долях (0 без повтору). */
 export function playBand(events, { t0, spb, loop = 0, times = 1 }) {
@@ -39,10 +40,10 @@ export function playBand(events, { t0, spb, loop = 0, times = 1 }) {
     while (list.length) {
       if (i >= list.length) { if (!loop || ++lap >= times) { clearInterval(id); break; } i = 0; }
       const e = list[i], t = t0 + (lap * loop + e.b) * spb; if (t > till) break; i++; if (t < ctx.currentTime - 0.03) continue; const at = Math.max(ctx.currentTime, t);
-      if (e.k === "bass") bassNote(ctx, bus, e.m, at, e.d * spb, e.v); else if (e.k === "comp") for (const m of e.ms) note(m, { at, dur: e.d * spb, vel: e.v * 0.6 }); else KIT[e.k](ctx, bus, at, e.v);
+      if (e.k === "bass") bassNote(ctx, bus, e.m, at, e.d * spb, e.v); else if (e.k === "comp") for (const m of e.ms) note(m, { at, dur: e.d * spb, vel: e.v * 0.6 }); else hitDrum(ctx, bus, e.k, at, e.v);
     }
   };
-  id = setInterval(tick, 180); tick(); snd.band = () => { clearInterval(id); bus.gain.setTargetAtTime(0, ctx.currentTime, 0.02); setTimeout(() => bus.disconnect(), 200); };
+  id = setInterval(tick, 180); tick(); snd.band = () => { clearInterval(id); snd.far?.({ o: "s" }); bus.gain.setTargetAtTime(0, ctx.currentTime, 0.02); setTimeout(() => bus.disconnect(), 200); };
   return snd.band;
 }
 export function stopBand() { snd.band?.(); snd.band = null; }

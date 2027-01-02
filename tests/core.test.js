@@ -174,3 +174,13 @@ test("коротке заняття: кожен третій день у ньо�
   for (let i = 0; i < 12; i++) { const s = fresh(), now = base + i * 864e5; s.pieces["elise-full"] = { on: true, u: 1, of: 9, got: 2, parts: { 0: { T: 0.8 } } }; for (const l of L.slice(0, 6)) s.lessons[l.id] = { done: now - 864e5, acc: 1 }; addDay(s, "d", { did: "lesson:x" }, now - 864e5); const b = buildPlan(s, { minutes: 10, lessons: L, pieces, now }).blocks; if (b.some((x) => x.kind === "piece")) song++; if (b.some((x) => x.kind === "lesson")) les++; }
   assert.equal(song, 4); assert.equal(les, 8);
 });
+
+test("зв'язок пристроїв: кожне натискання доходить раз і по черзі, навіть якщо губиться третина пакетів", async () => {
+  const { Pipe, Sync } = await import("../js/core/pipe.js"); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const got = []; let a, b; const q = [], lossy = (to) => (p) => { if (rnd() > 0.33) q.push([rnd(), to, JSON.stringify(p)]); };
+  a = new Pipe(lossy(() => b), () => {}); b = new Pipe(lossy(() => a), (m) => got.push(m));
+  const drain = () => { q.sort((x, y) => x[0] - y[0]); for (const [, to, p] of q.splice(0)) to().take(JSON.parse(p)); };
+  for (let i = 0; i < 300; i++) { a.push(i); if (i % 3 === 0) drain(); b.flush(); a.flush(); drain(); } for (let i = 0; i < 20; i++) { b.flush(); a.flush(); drain(); }
+  assert.deepEqual(got, Array.from({ length: 300 }, (_, i) => i)); assert.equal(a.out.length, 0);
+  const s = new Sync(); for (let i = 0; i < 100; i++) { const up = 2 + rnd() * 30, down = 2 + rnd() * 30; s.add(i * 25, i * 25 + up + 5000, i * 25 + up + down); } assert.ok(Math.abs(s.off - 5000) < 5, `похибка годинника ${s.off - 5000}`);
+});

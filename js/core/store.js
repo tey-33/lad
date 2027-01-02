@@ -59,6 +59,15 @@ async function pull() {
   if (!text && j.sha) text = (await (await gh(`/git/blobs/${j.sha}`)).json()).content;
   let state = null; try { state = JSON.parse(unb64(text)); } catch { /* нижче */ } return sane(state) ? { sha: j.sha, state } : { sha: j.sha, state: null, bad: true };
 }
+/** Записки для зв'язку двох пристроїв (link.js): лежать у тому ж приватному репозиторії, окремо від прогресу. */
+export async function readNote(path) { const r = await gh(`/contents/${path}`); if (r.status === 404) return null; if (!r.ok) throw new SyncError(`GitHub відповів помилкою ${r.status}.`); const j = await r.json(); try { return { ...JSON.parse(unb64(j.content)), sha: j.sha }; } catch { return { sha: j.sha }; } }
+export async function writeNote(path, data) {
+  for (let i = 0; i < 5; i++) {
+    const old = await readNote(path), r = await gh(`/contents/${path}`, { method: "PUT", body: JSON.stringify({ message: `link ${device}`, content: b64(JSON.stringify(data)), ...(old?.sha ? { sha: old.sha } : {}) }) });
+    if (r.ok) return; if (r.status !== 409 && r.status !== 422) throw new SyncError(`GitHub відповів помилкою ${r.status}.`); await new Promise((ok) => setTimeout(ok, 300 + Math.random() * 500));
+  }
+  throw new SyncError("Не вдалося передати запрошення через GitHub. Спробуй ще раз.");
+}
 /** Прийняти спільний стан. Якщо він замінює прогрес або забирає пройдене (стерли, повернули копію, зіпсували), спершу зберігаємо своє. */
 async function take(state) {
   const swap = (state.epoch || 0) > (S.epoch || 0), lost = swap ? shrinks(S, state) : shrinks(S, merge(S, state), ["lessons", "days"]);

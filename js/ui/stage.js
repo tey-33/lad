@@ -1,6 +1,6 @@
 // Екран вправи на все вікно та спільні блоки: темп, результат, вибір способу гри.
 import { h, put, icon, pct, dialog, toast } from "./dom.js";
-import { input, startMidi, startMic, stopMic, midiSupported, onInputChange, setSens } from "../audio/input.js";
+import { input, listen, startMidi, startMic, stopMic, midiSupported, onInputChange, setSens } from "../audio/input.js";
 import { audio, awake } from "../audio/sound.js"; import { link, linkSupported, startHost, startGuest, unlink, routeSound } from "../audio/link.js";
 import { track, local, saveLocal } from "../core/store.js";
 import { advice } from "../core/evaluate.js"; import { judgeCharacter, usualOf } from "../core/character.js"; import { barNo } from "../core/score.js"; import { noteName, spell } from "../core/theory.js";
@@ -22,8 +22,10 @@ export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
   const src = () => chip(s.src); src(); s.cleanup.push(onInputChange(src));
   put(el, h("div.s-top", h("button.gear", { "aria-label": "Вийти", onclick: () => exit() }, icon("close")), s.title, dots ? s.dots : null, h("button.gear.ask-h", { "aria-label": "Що тут робити", onclick: () => helpDialog(topic) }, "?"), wideBtn(), s.src), s.body, s.tools, s.lgs, s.kb, h("div.s-foot"));
   // час занять рахуємо лише поки людина щось робить
-  const beat = () => { s.active = Date.now(); }; for (const e of ["pointerdown", "keydown"]) { addEventListener(e, beat); s.cleanup.push(() => removeEventListener(e, beat)); } s.beat = beat; beat();
-  const tm = setInterval(() => { const now = Date.now(); if (!document.hidden && now - s.active < 45000) s.acc = (s.acc || 0) + (now - s.last) / 1000; s.last = now; if (s.acc >= 15) { track({ sec: Math.round(s.acc) }); s.acc = 0; } }, 1000);
+  const beat = () => { s.active = Date.now(); }; for (const e of ["pointerdown", "keydown", "wheel"]) { addEventListener(e, beat); s.cleanup.push(() => removeEventListener(e, beat)); } s.beat = beat; beat();
+  s.cleanup.push(listen((e) => { if (e.type === "on") beat(); })); // довга гра без дотиків до екрана теж рахується
+  const tm = setInterval(() => { const now = Date.now(); if (!document.hidden && now - s.active < 45000) s.acc = (s.acc || 0) + Math.min(2, (now - s.last) / 1000); // телефон спав: його сон не заняття
+    s.last = now; if (s.acc >= 15) { track({ sec: Math.round(s.acc) }); s.acc = 0; } }, 1000);
   // вкладку можуть закрити будь-якої миті: дописуємо час і рівні, щойно вона зникає з очей
   const flush = () => { const sec = Math.round(s.acc || 0); s.acc = 0; track(sec ? { sec } : {}); }, hide = () => { if (document.hidden) flush(); };
   addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hide); s.cleanup.push(() => { clearInterval(tm); removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hide); if (s.acc >= 1) flush(); });

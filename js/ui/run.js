@@ -11,13 +11,22 @@ import { link } from "../audio/link.js";
 import { audio, heard, note, click, hush, load } from "../audio/sound.js";
 import { playBand } from "../audio/band.js";
 import { bandFor } from "../core/jazz.js";
-import { listen, expect, input, muteFor, unmute } from "../audio/input.js";
+import { listen, expect, input, muteFor, unmute, onInputChange } from "../audio/input.js";
 import { local, saveLocal, keepPlay } from "../core/store.js";
 
 /** Поправка на сталу затримку звуку цього пристрою: окремо для кожного способу гри. Мікрофон має власну. */
 const lagKey = () => input.source + (link.state === "on" ? `-${local.ownSound}` : "");
 export const lagNow = () => (input.source === "mic" ? 0 : steadyLag(local.lags?.[lagKey()]));
 export function learnLag(rep, lag) { const v = input.source === "mic" ? null : lagSample(rep); if (v === null) return; const k = lagKey(); local.lags = { ...local.lags, [k]: [...(local.lags?.[k] || []), Math.round((v + lag) * 1000) / 1000].slice(-12) }; saveLocal(); }
+
+const SIZE = { s: 0.84, m: 1, l: 1.2 }, low = () => innerHeight <= 460 && innerWidth > innerHeight;
+/** Розмір нот. На телефоні боком це одна довга стрічка, яка їде за грою й займає всю висоту. */
+function fit(score, W, fingers) {
+  const size = SIZE[local.noteSize] || 1, g = engrave(score, { width: W, scale: 1, fingers });
+  if (low()) { const room = innerHeight - 62 - (input.source === "touch" ? innerHeight * 0.32 : 64), scale = Math.max(0.75, Math.min(1.8, (room / g.systems[0].h) * Math.min(1, size))); return { scale, width: Math.max(W, g.wide * scale), strip: g.wide * scale > W }; }
+  if (W >= 520) return { scale: (W < 800 ? 1.05 : 1.22) * size, width: W, strip: false };
+  return { scale: Math.max(0.84, Math.min(1.2 * size, W / g.need)), width: W, strip: false };
+}
 
 export class Run {
   /** opts: score, hand, from, to, hints 0|1|2, fingers, onBar(bar) */
@@ -28,16 +37,20 @@ export class Run {
     this.kb = keyboard(r); put(kbBox, this.kb.el); this.kb.el.style.height = "100%";
     this.off = listen((e) => this.input(e));
     this.ro = new ResizeObserver(() => { const w = this.paper.clientWidth; if (w && Math.abs(w - this.w) > 8) this.draw(); }); this.ro.observe(paper);
-    this.draw(); load();
+    this.fitAgain = () => { if (this.state === "idle" && this.g) { const f = fit(this.o.score, this.inner, this.o.fingers !== false); if (Math.abs(f.scale / this.g.scale - 1) > 0.03 || f.strip !== this.strip) this.draw(); } };
+    addEventListener("resize", this.fitAgain); this.unIn = onInputChange(this.fitAgain); this.draw(); load();
   }
-  destroy() { this.stop(true); this.off(); this.ro.disconnect(); this.kb.destroy(); expect([]); unmute(); }
+  get state() { return this._st; }
+  /** Поки йде гра, екран прибирає зайве й лишає ноти. */
+  set state(v) { this._st = v; document.body.classList.toggle("playing", v !== "idle"); }
+  destroy() { this.stop(true); this.off(); removeEventListener("resize", this.fitAgain); this.unIn(); this.ro.disconnect(); this.kb.destroy(); expect([]); unmute(); }
   set(p) { const redraw = "score" in p || "fingers" in p; Object.assign(this.o, p); if (redraw) this.draw(); else this.shade(); }
 
   draw() {
     this.w = this.paper.clientWidth; const cs = getComputedStyle(this.paper), W = this.w - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     if (W < 50) return;
-    const scale = W < 520 ? 0.92 : W < 800 ? 1.05 : 1.22;
-    this.g = engrave(this.o.score, { width: W, scale, fingers: this.o.fingers !== false });
+    this.inner = W; const { scale, width, strip } = fit(this.o.score, W, this.o.fingers !== false); this.strip = strip; this.sys = null;
+    this.g = engrave(this.o.score, { width, scale, fingers: this.o.fingers !== false });
     this.paper.innerHTML = this.g.svg; this.svg = this.paper.firstElementChild; this.cur = this.svg.querySelector(".cursor");
     this.els = new Map([...this.svg.querySelectorAll(".note")].map((n) => [n.dataset.ref, n]));
     this.svg.addEventListener("click", (e) => { const b = e.target.closest?.("[data-bar]") || this.barAt(e); if (b !== null && this.o.onBar) this.o.onBar(typeof b === "number" ? b : Number(b.dataset.bar)); });
@@ -58,6 +71,7 @@ export class Run {
     const a = xs[this.ks[i]], b = xs[this.ks[i + 1]]; if (!a) return; let x = a.x;
     if (!instant && b && b.s === a.s) x += ((b.x - a.x) * (t - this.ks[i])) / (this.ks[i + 1] - this.ks[i]);
     const sys = this.g.systems[a.s]; this.cur.setAttribute("x", x - 6); this.cur.setAttribute("y", sys.y); this.cur.classList.add("on");
+    if (this.strip) { const p = this.paper, W = p.clientWidth, px = x * this.g.scale, calm = matchMedia("(prefers-reduced-motion: reduce)").matches; if (!instant && !calm) p.scrollLeft = px - W * 0.3; else if (this.sys === null || px < p.scrollLeft + 20 || px > p.scrollLeft + W * 0.55) p.scrollTo({ left: px - W * 0.25, behavior: calm || this.sys === null ? "auto" : "smooth" }); }
     if (this.sys !== a.s) { this.sys = a.s; const box = this.paper.closest(".s-body") || this.paper, r = this.svg.getBoundingClientRect(), y = r.top + sys.y * this.g.scale, br = box.getBoundingClientRect(); if (y < br.top || y + sys.h * this.g.scale > br.bottom) box.scrollBy({ top: y - br.top - 10, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
   }
   /** Супровід є в п'єсах зі знаками акордів. Мікрофон чув би його з динаміка, тому там він лише для навушників. */
@@ -88,7 +102,7 @@ export class Run {
 
   /* ---------- у темпі ---------- */
   tempo(bpm, cb = {}, { echoHand = false } = {}) {
-    this.stop(); this.wipe(); this.cb = cb; const ctx = audio(), s = this.o.score, sel = (this.sel = select(s, this.o)), k = (this.k = 60 / bpm / Q);
+    this.stop(); this.wipe(); this.cb = cb; const ctx = audio(), s = this.o.score, sel = (this.sel = select(s, this.o)), k = (this.k = 60 / bpm / Q); this.state = "tempo"; this.cursorTo(sel.t0);
     const beat = s.den === 8 ? (s.num % 3 ? Q / 2 : s.num === 3 ? Q / 2 : Q * 1.5) : Q * (4 / s.den), n = Math.round(s.barLen / beat), firstBar = s.bars[this.o.from], short = this.o.from === 0 && s.pickup ? s.barLen - s.pickup : 0;
     const count = s.barLen + short, tA = ctx.currentTime + 0.35, t0 = (this.t0 = tA + count * k); this.bpm = bpm; this.played = []; this.offs = []; this.state = "tempo";
     // метроном: вступ завжди, далі за бажанням

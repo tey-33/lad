@@ -8,6 +8,7 @@ import { openLesson } from "./ui/lesson.js";
 import { openPiece } from "./ui/practice.js";
 import { openAssessment } from "./ui/assessment.js";
 import { selfPage, openCheck } from "./ui/selfcheck.js";
+import { watchRemote } from "./ui/remote.js";
 import { wordsPage, watchTerms } from "./ui/explain.js";
 
 const NAV = [["", "Сьогодні", "today"], ["course", "Курс", "course"], ["pieces", "Твори", "music"], ["drills", "Тренажери", "drill"], ["progress", "Прогрес", "chart"]];
@@ -28,7 +29,7 @@ function render() {
 addEventListener("hashchange", () => { if (fresh && !input.mic && !input.remote) return location.reload(); render(); });
 onInputChange(() => { chip(src); if (input.source === "midi" && !local.cable) { local.cable = true; saveLocal(); } });
 onStore((why) => { if (document.body.classList.contains("stage")) return; if (why === "sync") { chrome(route); if (route === "settings") { const b = $("#syncst"); if (b) V.drawSync(b.parentElement); } } else if (why === "merge" && route !== "settings" && !document.querySelector("dialog[open]")) { const y = scrollY; render(); scrollTo(0, y); } });
-setSens(local.sens); watchTerms(main); render(); autoSync();
+setSens(local.sens); watchTerms(main); watchRemote(); render(); autoSync();
 // MIDI: якщо дозвіл уже є, під'єднуємось без запитань
 relink(); navigator.permissions?.query({ name: "midi" }).then((p) => { if (p.state === "granted") startMidi(); }).catch(() => {});
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.search.includes("sw"))) {

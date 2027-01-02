@@ -164,7 +164,7 @@ export function engrave(score, { width = 900, scale = 1, hand = "both", from = 0
   });
   const H = oy - GAP;
   const svg = `<svg class="score" viewBox="0 0 ${f1(W)} ${f1(H)}" width="${f1(W * scale)}" height="${f1(H * scale)}" role="img" aria-label="${title || score.title || "Ноти"}"><rect class="cursor" x="-50" y="0" width="24" height="${f1(sysH)}" rx="6"/>${out.join("")}</svg>`;
-  return { svg, pos, stepX, systems: sysY, scale, H: H * scale };
+  return { svg, pos, stepX, systems: sysY, scale, H: H * scale, need: Math.max(...bars.map((b) => b.w)) + headW + timeW + pad, wide: bars.reduce((a, b) => a + b.w, 0) + headW + timeW + pad + 1 };
 }
 
 /** Групи нот під спільним ребром: у межах долі. */

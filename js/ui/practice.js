@@ -56,7 +56,7 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
         units.count > 1 ? h("div.parts", { role: "group", "aria-label": "Частини твору" }, units.filter((u) => u.same === undefined).map((u) => { const ok = partDone(score, p, u), cur = !free && task.part === u.i; return h(`button${ok ? ".ok" : ""}${cur ? ".cur" : ""}`, { "aria-label": `Частина ${u.n}, такти ${no(u.from)}–${no(u.to)}${ok ? ", вивчено" : ""}`, "aria-current": cur ? "step" : null, onclick: () => { if (run.state !== "idle") return; take(stepOf(score, piece(id), u)); main(); } }, String(u.n)); })) : null);
       const strip = guide.querySelector(".parts"), cur = strip?.querySelector(".cur"); if (cur) strip.scrollLeft = cur.offsetLeft - strip.offsetLeft - 90;
     };
-    const show = () => { const m = units.count > 1 && st.from ? run.svg?.querySelector(`.mbar[data-bar="${st.from}"]`) : null, box = paper.closest(".s-body"); if (m && box) box.scrollTop += m.getBoundingClientRect().top - box.getBoundingClientRect().top - 12; };
+    const show = () => { const m = units.count > 1 && st.from ? run.svg?.querySelector(`.mbar[data-bar="${st.from}"]`) : null, box = paper.closest(".s-body"); if (m && box) { box.scrollTop += m.getBoundingClientRect().top - box.getBoundingClientRect().top - 12; paper.scrollLeft += m.getBoundingClientRect().left - paper.getBoundingClientRect().left - 12; } };
     const go = () => {
       put(out); say(""); s.beat(); if (run.state !== "idle") { run.stop(); say("Зупинено."); return drawTools(); }
       run.set({ hand: st.hand, from: st.from, to: st.to, hints: st.hints, fingers: st.hints > 0 });

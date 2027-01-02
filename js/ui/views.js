@@ -15,7 +15,7 @@ import { GRADES, part } from "../core/grades.js";
 import { copies } from "../core/backup.js";
 import { nextLesson, gradeNow, report, stageUnits, startFrom, techNow } from "./path.js";
 import { allPieces, pieceMap, adoptAll, keysNow } from "./repo.js";
-import { hasPiano, input } from "../audio/input.js";
+import { hasPiano, input, midiSupported } from "../audio/input.js";
 import { openLesson } from "./lesson.js";
 import { openPiece, patchPiece } from "./practice.js";
 import { openDrill } from "./drills.js";
@@ -140,6 +140,7 @@ function gradesBox(focus) {
   if (focus) setTimeout(() => box.scrollIntoView(), 0); return box;
 }
 import { nm, low } from "./drills.js";
+import { remoteSetup, remoteOff } from "./remote.js";
 import { noteName, spell } from "../core/theory.js";
 const noteLabel = (id) => `${low(nm(+id.slice(1)))} (${noteName(spell(+id.slice(1)), "en", true)}), ${id[0] === "R" ? "скрипковий" : "басовий"} ключ`;
 
@@ -151,12 +152,13 @@ export function settings(el) {
     h("section.panel", h("h2", "Мета"), row("Куди йде план дня", goalOf() === "jazz" ? "Основи й джаз чергуються в одному шляху." : "Класика, пісні й читання. Джазові уроки лишаються в курсі, але план їх не пропонує.", seg([["jazz", "Основи й джаз"], ["classic", "Лише основи"]], goalOf(), (v) => { setPref("goal", v); settings(el); }, "Мета"))),
     h("section.panel", h("h2", "Гра"), row("Спосіб гри", { midi: "Кабель USB (MIDI)", mic: "Мікрофон", touch: "Клавіші на екрані" }[input.source], h("button.btn", { onclick: () => sourceDialog(() => settings(el)) }, "Змінити")),
       row("Клавіш на інструменті", "Якщо у творі є ноти, яких у тебе немає, застосунок перенесе їх на октаву ближче.", seg([[61, "61"], [76, "76"], [88, "88"]], keysNow(), (v) => { setPref("keys", v); }, "Клавіш на інструменті")),
+      midiSupported() || input.remote ? row("Керування з піаніно", "П'ять крайніх правих білих клавіш натискають кнопки на екрані. Працює через кабель.", h("div.row", h("button.btn", { onclick: remoteSetup }, S.prefs.remote?.v ? "Налаштувати знову" : "Увімкнути"), S.prefs.remote?.v ? h("button.btn.quiet", { onclick: () => { remoteOff(); settings(el); } }, "Вимкнути") : null)) : null,
       row("Метроном під час гри", "Вступ звучить завжди.", seg([[true, "Так"], [false, "Ні"]], local.click, (v) => { local.click = v; saveLocal(); }, "Метроном")),
       row("Супровід у джазових п'єсах", "Бас, ударні й акорди.", seg([[true, "Так"], [false, "Ні"]], local.band !== false, (v) => { local.band = v; saveLocal(); }, "Супровід")),
       row("Я в навушниках", "Тоді мікрофон не чує супроводу, і його можна вмикати разом із розбором гри.", seg([[true, "Так"], [false, "Ні"]], !!local.phones, (v) => { local.phones = v; saveLocal(); }, "Навушники")),
       row("Затримка мікрофона", "Якщо граєш рівно, а застосунок каже «пізно», додай 20–40 мс.", h("label.row", h("input", { type: "number", min: -200, max: 300, step: 10, value: local.micLag, style: { width: "84px", "min-height": "44px", padding: "0 8px" }, onchange: (e) => { local.micLag = Math.max(-200, Math.min(300, +e.target.value || 0)); saveLocal(); } }), "мс"))),
     remindBox(),
-    h("section.panel", h("h2", "Вигляд"), row("Назви нот", local.names === "en" ? "Клавіші, завдання й пояснення: C, D, E, F, G, A, B." : "\u2060Клавіші, завдання й пояснення: до, ре, мі, фа, соль, ля, сі.", seg([["ua", "\u2060До, ре, мі"], ["en", "C, D, E"]], local.names, (v) => { local.names = v; saveLocal(); const y = scrollY; settings(el); scrollTo(0, y); }, "Назви нот")), row("Тема", null, seg([["auto", "Як у системі"], ["light", "Світла"], ["dark", "Темна"]], local.theme, theme, "Тема"))),
+    h("section.panel", h("h2", "Вигляд"), row("Назви нот", local.names === "en" ? "Клавіші, завдання й пояснення: C, D, E, F, G, A, B." : "\u2060Клавіші, завдання й пояснення: до, ре, мі, фа, соль, ля, сі.", seg([["ua", "\u2060До, ре, мі"], ["en", "C, D, E"]], local.names, (v) => { local.names = v; saveLocal(); const y = scrollY; settings(el); scrollTo(0, y); }, "Назви нот")), row("Розмір нот", "На телефоні ноти більші, якщо повернути його боком.", seg([["s", "Менші"], ["m", "Звичайні"], ["l", "Більші"]], local.noteSize || "m", (v) => { local.noteSize = v; saveLocal(); }, "Розмір нот")), row("Тема", null, seg([["auto", "Як у системі"], ["light", "Світла"], ["dark", "Темна"]], local.theme, theme, "Тема"))),
     h("section.panel.stack", h("h2", "Копії прогресу"), h("p", "Раз на день і перед кожною великою зміною застосунок сам зберігає копію на цьому пристрої. Ключ від GitHub до цих копій не дістає."), copyBox,
       h("div.row", h("button.btn", { onclick: () => { const a = h("a", { href: URL.createObjectURL(new Blob([exportText()], { type: "application/json" })), download: `lad-${dayKey()}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } }, "Зберегти у файл"), filePick(el)),
       h("details", h("summary", "Що робити, якщо ключ міг хтось побачити"), h("ol.tips", h("li", "Видали його: ", h("a", { href: "https://github.com/settings/personal-access-tokens", target: "_blank", rel: "noopener" }, "ключі на GitHub"), ". Він одразу перестане діяти."), h("li", "Тут натисни «Від'єднати цей пристрій», створи новий ключ і під'єднай усі пристрої."), h("li", "Якщо прогрес зіпсовано, поверни копію зі списку вище."))),

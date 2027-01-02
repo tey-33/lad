@@ -62,12 +62,15 @@ export function noteName(p, style = "ua", withOct = false) {
 }
 /* «до», «мі-бемоль» у готовому реченні → C, E♭. Слово «до» часто прийменник, тож його чіпаємо лише там, де поруч видно, що це нота. */
 const NAMES = ["до", "ре", "мі", "фа", "соль", "ля", "сі"], ANY = "(?:до|ре|мі|фа|соль|ля|сі)", ALT = "(?:-(?:дієз|бемоль)\\p{L}*)", SEP = "(?:, | й | і | та | або | чи |, і |, потім | – |–)";
-const RN = new RegExp(`(?<![\\p{L}'’-])(${ANY})(${ALT})?(?![\\p{L}'’-])`, "giu"), AFTER = new RegExp(`^(?:»|[♯♭𝄪𝄫]| (?:мажор|мінор)(?:у|і|ом|а)?(?![\\p{L}])|${SEP}«?(?:знову )?${ANY}(?![\\p{L}'’]))`, "iu"), BEFORE = new RegExp(`(?:«|(?<![\\p{L}'’-])${ANY}${ALT}?»?${SEP}«?(?:знову )?)$`, "iu");
+const RN = new RegExp(`(?<![\\p{L}'’-])(${ANY})(${ALT})?(?![\\p{L}'’-])`, "giu"), AFTER = new RegExp(`^(?:»|[♯♭𝄪𝄫]| (?:(?:мажор|мінор)(?:у|і|ом|а)?|септакорд|нонакорд|терцдецимакорд|акорд|зменшений|збільшений|напівзменшений|великий|мінорний|мажорний|альтерований)(?![\\p{L}])|${SEP}«?(?:знову )?${ANY}(?![\\p{L}'’]))`, "iu"), BEFORE = new RegExp(`(?:«|(?<![\\p{L}'’-])${ANY}${ALT}?»?${SEP}«?(?:знову )?)$`, "iu");
 /** Рядок, що починається з \u2060, лишається як є. */
 export function latinNotes(t) {
+  if (/^\s*до\s*$/i.test(t)) return t.replace(/до/i, "C"); // лише саме слово: це кнопка відповіді
   if (t[0] === "\u2060" || /C (?:це )?до, D/.test(t)) return t;
   return t.replace(RN, (m, n, alt, at) => { const i = NAMES.indexOf(n.toLowerCase()); if (i === 0 && !alt && !AFTER.test(t.slice(at + m.length)) && !BEFORE.test(t.slice(0, at))) return m; return STEPS[i] + (alt ? (/дієз/i.test(alt) ? "♯" : "♭") : ""); });
 }
+/** n крайніх правих білих клавіш справа наліво, починаючи з найвищої top. */
+export function remoteKeys(top, n = 5) { const o = []; if (isBlack(top)) return o; for (let m = top; o.length < n; m--) if (!isBlack(m)) o.push(m); return o; }
 const sub = (n) => String(n).replace(/\d/g, (d) => "₀₁₂₃₄₅₆₇₈₉"[d]);
 export const keyName = (k, style = "ua") => {
   const key = typeof k === "string" ? parseKey(k) : k;

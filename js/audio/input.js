@@ -9,7 +9,7 @@ import { Gate } from "./gate.js";
 const gate = new Gate(); snd.onPlay = (m, t, id) => gate.played(m, t, id !== null);
 
 const subs = new Set();
-export const input = { source: "touch", midi: null, midiNames: [], mic: null, micState: "off", level: 0, midiState: "idle", latency: 0, remote: false, bridge: null };
+export const input = { source: "touch", midi: null, midiNames: [], mic: null, micState: "off", level: 0, midiState: "idle", latency: 0, remote: false, bridge: null, cmd: null };
 export const listen = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 const watchers = new Set(); export const onInputChange = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
 const changed = () => { for (const f of watchers) f(input); }; export const inputChanged = changed;
@@ -35,7 +35,7 @@ export async function startMidi() {
     return input.midiNames.length > 0;
   } catch { input.midiState = "denied"; changed(); return false; }
 }
-let pedal = false; const sustained = new Set(), downs = new Set();
+let pedal = false; const sustained = new Set(), downs = new Set(), taken = new Set();
 /** Озвучити подію MIDI тут: клавіша, відпускання, педаль. */
 export function sound(c, a, b) {
   if (c === 0x90 && b > 0) { sustained.delete(a); note(a, { id: `k${a}`, dur: 0, vel: b / 127 }); }
@@ -47,6 +47,8 @@ const ownHere = () => local.ownSound === true || (local.ownSound === "pc" && !in
 /** Подія MIDI, що сталася в мить stamp за performance.now(): з кабелю тут або з комп'ютера через link.js. */
 export function feed([st, a, b], stamp) {
   const c = st & 0xf0, p = performance.now(), t = heardAt(Math.min(p, Math.max(p - 500, stamp || p))), on = c === 0x90 && b > 0;
+  // клавіша-кнопка: не звучить тут і не потрапляє у вправу
+  if (on && !downs.size && input.cmd?.(a)) { taken.add(a); return; } if (!on && (c === 0x80 || c === 0x90) && taken.delete(a)) return;
   if (!on || ownHere()) sound(c, a, b);
   if (on) { downs.add(a); emit({ type: "on", midi: a, vel: b / 127, t, src: "midi" }); } else if (c === 0x80 || c === 0x90) { downs.delete(a); emit({ type: "off", midi: a, t, src: "midi" }); }
 }

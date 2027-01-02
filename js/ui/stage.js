@@ -7,6 +7,8 @@ import { advice } from "../core/evaluate.js"; import { barNo } from "../core/sco
 import { legend, helpDialog, firstTime } from "./explain.js"; import { onMark } from "./keyboard.js";
 
 let live = null;
+/** Телефон: на весь екран і боком одним дотиком. iPhone цього не вміє, там досить повернути телефон. */
+const wideBtn = () => (document.documentElement.requestFullscreen && matchMedia("(pointer: coarse)").matches ? h("button.gear", { "aria-label": "На весь екран, боком", onclick: async () => { try { if (document.fullscreenElement) return await document.exitFullscreen(); await document.documentElement.requestFullscreen(); await screen.orientation?.lock?.("landscape"); } catch {} } }, icon("wide")) : null);
 export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
   closeStage(); document.body.classList.add("stage"); awake("stage", true);
   const el = document.getElementById("main"), t0 = Date.now();
@@ -18,7 +20,7 @@ export function stage({ title, exit, dots = 0, pos = 0, tall = false }) {
   /** Яку підказку показує «?»; auto: відкрити її першого разу. */
   s.help = (key, auto) => { topic = key; if (auto && !s.quiet) firstTime(key); };
   const src = () => chip(s.src); src(); s.cleanup.push(onInputChange(src));
-  put(el, h("div.s-top", h("button.gear", { "aria-label": "Вийти", onclick: () => exit() }, icon("close")), s.title, dots ? s.dots : null, h("button.gear.ask-h", { "aria-label": "Що тут робити", onclick: () => helpDialog(topic) }, "?"), s.src), s.body, s.tools, s.lgs, s.kb, h("div.s-foot"));
+  put(el, h("div.s-top", h("button.gear", { "aria-label": "Вийти", onclick: () => exit() }, icon("close")), s.title, dots ? s.dots : null, h("button.gear.ask-h", { "aria-label": "Що тут робити", onclick: () => helpDialog(topic) }, "?"), wideBtn(), s.src), s.body, s.tools, s.lgs, s.kb, h("div.s-foot"));
   // час занять рахуємо лише поки людина щось робить
   const beat = () => { s.active = Date.now(); }; for (const e of ["pointerdown", "keydown"]) { addEventListener(e, beat); s.cleanup.push(() => removeEventListener(e, beat)); } s.beat = beat; beat();
   const tm = setInterval(() => { const now = Date.now(); if (!document.hidden && now - s.active < 45000) s.acc = (s.acc || 0) + (now - s.last) / 1000; s.last = now; if (s.acc >= 15) { track({ sec: Math.round(s.acc) }); s.acc = 0; } }, 1000);

@@ -1,5 +1,6 @@
 import { h, put, icon, $ } from "./ui/dom.js";
 import { onStore, autoSync, sync, local, saveLocal, S } from "./core/store.js";
+import { loadSongs } from "./core/songs.js";
 import { startMidi, onInputChange, setSens, input } from "./audio/input.js";
 import { relink } from "./audio/link.js";
 import { closeStage, chip, sourceDialog, liveStage } from "./ui/stage.js";
@@ -28,8 +29,8 @@ function render() {
 }
 addEventListener("hashchange", () => { if (fresh && !input.mic && !input.remote) return location.reload(); render(); });
 onInputChange(() => { chip(src); if (input.source === "midi" && !local.cable) { local.cable = true; saveLocal(); } });
-onStore((why) => { if (document.body.classList.contains("stage")) return; if (why === "sync") { chrome(route); if (route === "settings") { const b = $("#syncst"); if (b) V.drawSync(b.parentElement); } } else if (why === "merge" && route !== "settings" && !document.querySelector("dialog[open]")) { const y = scrollY; render(); scrollTo(0, y); } });
-setSens(local.sens); watchTerms(main); watchRemote(); render(); autoSync();
+onStore((why) => { if (document.body.classList.contains("stage")) return; if (why === "sync") { chrome(route); if (route === "settings") { const b = $("#syncst"); if (b) V.drawSync(b.parentElement); } } else if (why === "merge" && route !== "settings" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && !document.querySelector("dialog[open]")) { const y = scrollY; render(); scrollTo(0, y); } });
+setSens(local.sens); watchTerms(main); watchRemote(); loadSongs().finally(() => { render(); autoSync(); });
 // MIDI: якщо дозвіл уже є, під'єднуємось без запитань
 relink(); navigator.permissions?.query({ name: "midi" }).then((p) => { if (p.state === "granted") startMidi(); }).catch(() => {});
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.search.includes("sw"))) {

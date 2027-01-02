@@ -4,6 +4,7 @@ import { fresh, merge, addDay, sane } from "./state.js";
 import { settle } from "./owe.js";
 import { dayKey } from "./srs.js";
 import { copy, isEmpty, shrinks } from "./backup.js";
+import { pullSongs } from "./songs.js";
 
 const KEY = "lad.state", CFG = "lad.sync", DEV = "lad.device", LOCAL = "lad.local";
 const ls = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
@@ -109,6 +110,9 @@ export function push() {
   })();
   return running;
 }
+/** Приватні пісні лежать поруч із прогресом. Помилка тут прогресу не стосується, тож мовчимо й пробуємо наступного разу. */
+let songsAt = 0;
+export async function syncSongs() { if (!sync.on || Date.now() - songsAt < 6e4) return; songsAt = Date.now(); try { if (await pullSongs(gh)) ping("merge"); } catch { songsAt = 0; } }
 export const sortKeys = (o) => (Array.isArray(o) ? o.map(sortKeys) : o && typeof o === "object" ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, sortKeys(o[k])])) : o);
 
 export async function connect(token, repo) {
@@ -118,12 +122,12 @@ export async function connect(token, repo) {
   if (r.status === 404) throw new SyncError(`Ключ не бачить репозиторію ${repo}. Перевір, що під час створення ключа вибрано саме його.`);
   if (!r.ok) throw new SyncError(`GitHub відповів помилкою ${r.status}.`);
   if ((await r.json()).private === false) throw new SyncError("Цей репозиторій публічний. Для прогресу потрібен приватний.");
-  cfg.token = token; cfg.repo = sync.repo = repo; keep(); await push();
+  cfg.token = token; cfg.repo = sync.repo = repo; keep(); await push(); songsAt = 0; syncSongs();
   if (sync.state === "error") { const m = sync.error; disconnect(); throw new SyncError(m); }
 }
 export function disconnect() { delete cfg.token; keep(); sync.state = "idle"; sync.error = ""; ping("sync"); }
 export function autoSync() {
-  copyToday().finally(async () => { if (sync.on) { await push(); sendPlays(); } });
+  copyToday().finally(async () => { if (sync.on) { await push(); sendPlays(); syncSongs(); } });
   addEventListener("online", () => push());
   document.addEventListener("visibilitychange", () => { copyToday(); if (document.visibilityState === "hidden") sendPlays(); if (sync.on && (document.visibilityState === "hidden" || Date.now() - sync.last > 60000)) push(); });
 }

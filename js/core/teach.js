@@ -28,6 +28,8 @@ export function allowed(S, kind, want) {
   const need = miss(want).map((x) => x.split("|")[0]).sort((a, b) => at(a) - at(b))[0]; return { level: L, need: need || null };
 }
 const at = (id) => (T[id] ? T[id].from : IDX.get(id));
+/** Місце уроку чи теми на шляху. */
+export const pathAt = (id) => at(id) ?? 1e3;
 /** Тема на сьогодні: спершу та, що минулого разу не вдалася, далі наступна нова. */
 export function nextTheory(S, now = Date.now()) {
   const weak = THEORY.find((t) => { const x = S.lessons[t.id]; return x?.done && (x.acc ?? 1) < 0.7 && dayNum(now) - dayNum(x.done) >= 2; }); if (weak) return { ...weak, again: true };

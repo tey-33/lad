@@ -5,9 +5,12 @@ import { credit, record, passed, GOOD } from "../core/parts.js";
 import { knownSteps } from "../core/known.js";
 import { review, dayNum } from "../core/srs.js";
 import { S, save } from "../core/store.js";
+import { SONGS } from "../core/songs.js";
 const cache = new Map();
 const tagOf = (p) => (p.jazz ? "jazz" : /Українськ|Леонтович|Чарнецьк/.test(p.by) ? "ua" : /народн|дитяча|Спірічуел|канон|Французька мелодія|Пірпонт|Гілл|Пултон/.test(p.by) ? "folk" : "classic");
-export const allPieces = () => [...PIECES.filter((p) => !p.full).map((p) => ({ id: p.id, title: p.title, by: p.by, level: p.level, tag: tagOf(p) })), ...Object.entries(S.imports).filter(([, v]) => v.notes).map(([id, v]) => ({ id, title: v.title, by: v.by || "Мій твір", level: v.level || 4, mine: true, tag: "mine" }))];
+const GENRE = { jazz: "jazz", classic: "classic", ua: "ua", film: "film", game: "film", anime: "film", pop: "pop", rock: "pop" };
+export const allPieces = () => [...PIECES.filter((p) => !p.full).map((p) => ({ id: p.id, title: p.title, by: p.by, level: p.level, tag: tagOf(p) })), ...Object.entries(S.imports).filter(([, v]) => v.notes).map(([id, v]) => ({ id, title: v.title, by: v.by || "Мій твір", level: v.level || 4, mine: true, tag: "mine" })), ...Object.entries(SONGS).map(([id, v]) => ({ id, title: v.title, by: v.by || "", level: v.level, tag: GENRE[v.genre] || "pop" }))];
+export const isFav = (id) => !!S.prefs[`fav.${id}`]?.v;
 export const pieceMap = () => Object.fromEntries(allPieces().map((p) => [p.id, p]));
 export const metaOf = (id) => pieceMap()[id] || byId[id];
 /** Повна версія твору, з якого урок бере уривок. */
@@ -32,7 +35,8 @@ export const knownIn = (L) => knownSteps(L, S.pieces, getScore, (id) => byId[id]
 export const keysNow = () => S.prefs.keys?.v || 0;
 export const fit = (s) => (s && keysNow() ? fitKeys(s, keysNow()) : s);
 export function getScore(id) { return fit(rawScore(id)); }
-function rawScore(id) {
-  if (byId[id]) return scoreOf(id); const v = S.imports[id]; if (!v?.notes) return null;
+/** Ноти без пристосування до клавіатури: одні й ті самі щоразу, тож пораховане про них можна пам'ятати. */
+export function rawScore(id) {
+  if (byId[id]) return scoreOf(id); const v = S.imports[id] || SONGS[id]; if (!v?.notes) return null;
   if (!cache.has(id)) cache.set(id, fromNotes({ id, title: v.title, key: v.key, time: v.time, tempo: v.tempo, pickup: v.pickup }, v.notes.map(([t, d, midi, hand, finger]) => ({ t, d, midi, hand: hand ? "L" : "R", finger })))); return cache.get(id);
 }

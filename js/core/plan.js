@@ -25,7 +25,7 @@ export function pickPiece(state, pieces, goal, now = Date.now()) {
   // Гру ще не міряли: добре читання саме по собі не означає, що руки готові, тож беремо середнє з усього
   const known = ["reading", "rhythm", "harmony", "memory"].map((k) => state.skills[k]?.v).filter((x) => x !== undefined), mean = known.reduce((a, b) => a + b, 0) / known.length;
   const v = [rd?.v, pl?.v ?? (known.length ? mean : undefined)].filter((x) => x !== undefined), want = Math.max(1, Math.min(8, Math.round(v.length ? Math.min(...v) : 1))), started = Object.values(state.pieces).filter(begun).length, jazz = goal === "jazz" && started % 2 === 1;
-  const c = Object.entries(pieces).filter(([id, p]) => !begun(state.pieces[id]) && Math.abs(p.level - want) <= 2).map(([id, p]) => ({ id, s: Math.abs(p.level - want) * 2 + (p.level > want ? 1 : 0) + ((p.tag === "jazz") === jazz ? 0 : 1) })), min = Math.min(...c.map((x) => x.s)), top = c.filter((x) => x.s === min);
+  const c = Object.entries(pieces).filter(([id, p]) => !begun(state.pieces[id]) && !p.locked && Math.abs(p.level - want) <= 2).map(([id, p]) => ({ id, s: Math.abs(p.level - want) * 2 + (p.level > want ? 1 : 0) + ((p.tag === "jazz") === jazz ? 0 : 1) - (p.fav ? 6 : 0) })), min = Math.min(...c.map((x) => x.s)), top = c.filter((x) => x.s === min);
   return top.length ? top[dayNum(now) % top.length].id : null;
 }
 const JZ = [["trade", 1, "Перекличка", "Почути фразу й відповісти нею.", 4], ["jear", 3, "Джазовий слух", "Свінг, септакорди й ходи на слух.", 4], ["jam", 3, "Джем", "Соло під бас і ударні, потім послухати себе.", 6], ["symbols", 5, "Знаки акордів", "Побачити літери й одразу взяти акорд.", 4], ["comp", 5, "Акомпа­немент", "Акорди під живий бас.", 5]];

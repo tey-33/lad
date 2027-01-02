@@ -5,16 +5,26 @@ import { STEPS, pitch, midi } from "./theory.js";
 const KEYS = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"];
 const keyOf = (f) => KEYS[Math.max(-6, Math.min(6, f)) + 7];
 
+/** Твір граємо без повторів, тож такти першої вольти, за якою йде друга, зайві. Повертає номери таких тактів. */
+function firstEndings(part) {
+  const out = new Set(); let cur = [], on = false, ready = null;
+  [...part.children].filter((x) => x.tagName === "measure").forEach((me, i) => {
+    const e = [...me.querySelectorAll("barline > ending")], nums = (x) => (x.getAttribute("number") || "").split(/[ ,]+/).filter(Boolean), start = e.find((x) => x.getAttribute("type") === "start"), stop = e.some((x) => x.getAttribute("type") !== "start");
+    if (start) { if (nums(start).includes("1")) { cur = []; on = true; ready = null; } else if (ready) { ready.forEach((k) => out.add(k)); ready = null; } } else if (!on) ready = null;
+    if (on) { cur.push(i); if (stop) { on = false; ready = cur; } }
+  });
+  out.delete(0); return out;
+}
 /** doc: розібраний XML-документ. Повертає {title,by,key,time,tempo,pickup,raw:[{t,d,midi,hand,finger}]} */
 export function fromMusicXML(doc) {
   const $ = (el, s) => el?.querySelector(s), tx = (el, s) => $(el, s)?.textContent?.trim();
   if (!$(doc, "score-partwise")) throw new Error("Це не MusicXML або формат запису не підтримується.");
   const parts = [...doc.querySelectorAll("score-partwise > part")]; if (!parts.length) throw new Error("У файлі немає нот.");
-  const raw = []; let time = null, fifths = 0, tempo = 0, pickup = 0, changed = false; const two = parts.length > 1 && !$(parts[0], "staves");
+  const raw = []; let time = null, fifths = 0, tempo = 0, pickup = 0, changed = false; const two = parts.length > 1 && !$(parts[0], "staves"), drop = firstEndings(parts[0]);
   parts.slice(0, two ? 2 : 1).forEach((part, pi) => {
     let div = 1, t0 = 0, len = Q * 4; const open = new Map();
     [...part.children].filter((x) => x.tagName === "measure").forEach((me, mi) => {
-      let t = t0, max = t0, prevOn = t0;
+      if (drop.has(mi)) return; let t = t0, max = t0, prevOn = t0;
       for (const el of me.children) {
         if (el.tagName === "attributes") {
           if (tx(el, "divisions")) div = +tx(el, "divisions"); if (tx(el, "key fifths") && mi === 0) fifths = +tx(el, "key fifths");

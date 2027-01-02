@@ -7,7 +7,8 @@ import { weakSpot, heatOf, PassageCoach } from "../core/evaluate.js";
 import { review, dayNum } from "../core/srs.js";
 import { nudge } from "../core/state.js";
 import { S, save, saveLocal, track, local } from "../core/store.js";
-import { getScore, metaOf, keysNow } from "./repo.js";
+import { needsOf, missing } from "../core/needs.js";
+import { rawScore, getScore, metaOf, keysNow } from "./repo.js";
 import { partsOf, nextTask, stepOf, record, partDone, startRatio, passed, GOOD } from "../core/parts.js";
 import { pieceStage } from "../core/plan.js";
 import { KEYS, barNo } from "../core/score.js";
@@ -41,7 +42,7 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
   if (cold) return coldTry(s, id, score, meta, exit, onDone);
   const st = { hand: "both", mode: "wait", hints: 2, bpm: Math.max(36, Math.round(score.tempo * 0.6)), from: 0, to: last, pick: null };
   let auto = plan && piece(id).weak, played = false; // у занятті дня починаємо з місця, яке не вийшло
-  const units = partsOf(score), today = dayNum(), find = () => nextTask(score, piece(id), { today, recall: !!plan }); let task = null, free = false, fails = 0;
+  const miss = missing(S, needsOf(rawScore(id))), units = partsOf(score), today = dayNum(), find = () => nextTask(score, piece(id), { today, recall: !!plan }); let task = null, free = false, fails = 0;
   const take = (t) => { if (!same(t, task)) fails = 0; task = t; free = false; Object.assign(st, { hand: t.hand, mode: t.mode, hints: t.hints, from: t.from, to: t.to, pick: null }); if (t.ratio) st.bpm = Math.max(30, Math.round(score.tempo * t.ratio)); }; take(find());
 
   const main = () => {
@@ -52,7 +53,7 @@ export function openPiece(id, { cold = false, exit, onDone, plan = 0 } = {}) {
     const say = (t, c = "") => { info.textContent = t; info.className = `msg ${c}`; };
     const drawGuide = () => {
       const p = piece(id), [head, body] = free ? ["Вільна гра", `${st.from || st.to < last ? `Такти ${no(st.from)}–${no(st.to)}` : "Уся п'єса"}, ${HAND[st.hand]}. Зроблене зарахується частинам, які ввійшли в уривок.`] : taskText(task, score, st.bpm);
-      put(guide, h("div.stack", { style: { gap: "4px" } }, h("h2", head), h("p", body), wordsOf(id) && (free ? st.mode === "tempo" : ["tempo", "join", "recall", "whole", "solo", "ready"].includes(task.kind)) ? h("p.soft", `Характер: ${wordsOf(id)}. «Приклад» так і грає.`) : null, score.moved ? h("p.soft.small", "Ноти, для яких на твоєму інструменті немає клавіш, перенесено на октаву.") : null),
+      put(guide, h("div.stack", { style: { gap: "4px" } }, h("h2", head), h("p", body), wordsOf(id) && (free ? st.mode === "tempo" : ["tempo", "join", "recall", "whole", "solo", "ready"].includes(task.kind)) ? h("p.soft", `Характер: ${wordsOf(id)}. «Приклад» так і грає.`) : null, miss.length ? h("p.soft.small", `Ще не вчили: ${miss.map((m) => m.text).join("; ")}.`) : null, score.moved ? h("p.soft.small", "Ноти, для яких на твоєму інструменті немає клавіш, перенесено на октаву.") : null),
         free || task.kind === "exam" ? h("button.btn", { onclick: () => { take(find()); main(); } }, free ? "Повернутися до порядку" : "Вчити по кроках") : pieceStage(p) === "new" ? h("button.btn", { onclick: () => { take({ part: null, from: 0, to: last, kind: "exam", hand: "both", mode: "tempo", hints: 0, ratio: 1 }); main(); } }, "Я вже граю цей твір") : null,
         units.count > 1 ? h("div.parts", { role: "group", "aria-label": "Частини твору" }, units.filter((u) => u.same === undefined).map((u) => { const ok = partDone(score, p, u), cur = !free && task.part === u.i; return h(`button${ok ? ".ok" : ""}${cur ? ".cur" : ""}`, { "aria-label": `Частина ${u.n}, такти ${no(u.from)}–${no(u.to)}${ok ? ", вивчено" : ""}`, "aria-current": cur ? "step" : null, onclick: () => { if (run.state !== "idle") return; take(stepOf(score, piece(id), u)); main(); } }, String(u.n)); })) : null);
       const strip = guide.querySelector(".parts"), cur = strip?.querySelector(".cur"); if (cur) strip.scrollLeft = cur.offsetLeft - strip.offsetLeft - 90;

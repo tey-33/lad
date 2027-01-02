@@ -27,3 +27,17 @@ test("план: відкритий твір не стає завданням, г
   for (const id of Object.keys(pieces)) { s.pieces = { [id]: learn(id) }; assert.equal(pieceStage(s.pieces[id]), "ready", id); for (let d = 0; d < 8; d++) { assert.notEqual(pickPiece(s, pieces, "jazz", now + d * DAY), id); assert.ok(!ids(buildPlan(s, { ...o, now: now + d * DAY })).includes(id), id); } }
   const a = buildPlan(s, { ...o, lessons: [{ ...lessons[0], known: "all" }] }).blocks.find((b) => b.kind === "lesson"); assert.ok(a.min === 3 && /вже граєш/.test(a.why));
 });
+test("приватні пісні: зіпсований запис не ламає решти, твір стає на рівень плану", async () => {
+  const { goodSongs } = await import("../js/core/songs.js"), { fromNotes } = await import("../js/core/score.js"), ok = { title: "Проба", by: "", genre: "pop", level: 2, key: "C", time: "4/4", tempo: 90, pickup: 0, notes: Array.from({ length: 40 }, (_, i) => [i * 480, 480, 60 + (i % 5), i % 4 ? 0 : 1]) };
+  const g = goodSongs({ songs: { "s-a": ok, "s-b": { ...ok, notes: [[0, 480, 200, 0]] }, "s-c": { ...ok, tempo: 0 }, "s-d": null, "elise-full": ok, "s-e": { ...ok, notes: "x" } } }); assert.deepEqual(Object.keys(g), ["s-a"]); assert.deepEqual(goodSongs(null), {});
+  const sc = fromNotes({ id: "s-a", ...ok }, ok.notes.map(([t, d, midi, h]) => ({ t, d, midi, hand: h ? "L" : "R" }))); assert.equal(sc.bars.length, 10); assert.ok(partsOf(sc).count >= 1);
+});
+test("бібліотека: незнайоме закриває твір, урок відкриває, поради лише з відкритого й різні", async () => {
+  const { needsOf, missing, readiness, advise, NEEDS } = await import("../js/core/needs.js"), { lessonById } = await import("../js/content/course.js"), { THEORY } = await import("../js/content/theory.js"), ids = new Set([...Object.keys(lessonById), ...THEORY.map((t) => t.id)]);
+  for (const x of Object.values(NEEDS)) for (const id of x[1].split("|")) assert.ok(ids.has(id), id);
+  const s = fresh(), need = (id) => needsOf(scoreOf(id)); assert.deepEqual(need("mary"), []); assert.ok(need("jcareless").includes("sym") && need("jcareless").includes("swing"));
+  assert.equal(readiness(s, need("jcareless"), 2).state, "locked"); for (const m of missing(s, need("jcareless"))) s.lessons[m.id] = { done: now }; assert.equal(readiness(s, need("jcareless"), 2).state, "open"); assert.equal(readiness(s, need("maple-full").filter(() => false), 8).state, "hard");
+  const list = PIECES.filter((p) => !p.full).map((p) => ({ id: p.id, level: p.level, tag: p.jazz ? "jazz" : p.by, ...readiness(s, need(p.id), p.level) })), a = advise(s, list, 5); assert.ok(a.length > 1 && a.every((p) => p.state === "open")); assert.ok(new Set(a.map((p) => p.tag)).size > 1);
+  const all = fresh(); for (const id of ids) all.lessons[id] = { done: now }; for (const p of list) assert.deepEqual(missing(all, need(p.id)), [], p.id);
+  const pieces = Object.fromEntries(PIECES.filter((p) => !p.full).map((p) => [p.id, { ...p, tag: "x", locked: p.id !== "london" }])), st = fresh(); setSkill(st, "play", 1, now, { m: now }); assert.equal(pickPiece(st, pieces, "classic", now), "london");
+});

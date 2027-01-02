@@ -9,6 +9,7 @@ import { JAZZ, lessonById } from "../content/course.js";
 import { GRADES } from "../core/grades.js";
 import { goalOf, pathLessons, techNow } from "./path.js";
 import { techTitle, HANDS } from "./jazz.js";
+import { shelf } from "./library.js";
 import { pieceMap, adoptAll, knownIn } from "./repo.js";
 import { TOPICS, topicById } from "../content/selfcheck.js";
 import { nextCheck } from "../core/selfcheck.js";
@@ -38,7 +39,7 @@ export const debtList = () => debts(S).filter((d) => (!d.b.lesson || lessonById[
 /** Завдання сьогоднішнього плану, яким потрібен інструмент, а його зараз немає. */
 export const noPianoLeft = () => (hasPiano() ? [] : planToday().blocks.filter((b) => !b.done && !b.skip && ["piano", "cable"].includes(needs(b))));
 export function skipPiano() { for (const b of noPianoLeft()) skip(b.id); }
-function opts() { adoptAll(); const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons: lessons.map((l) => ({ ...l, known: ((k) => (k.all ? "all" : k.skip.size || k.from.size ? "part" : null))(knownIn(l)) })), goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, sing: pref("sing", true) !== false, owed: owedNow(), check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: pieceMap() }; }
+function opts() { adoptAll(); const lessons = pathLessons(), left = lessons.filter((l) => l.jazz && !S.lessons[l.id]?.done).length; return { minutes: pref("minutes", 20), lessons: lessons.map((l) => ({ ...l, known: ((k) => (k.all ? "all" : k.skip.size || k.from.size ? "part" : null))(knownIn(l)) })), goal: goalOf(), jazzDone: JAZZ.length - left, tech: tech(), theory: nextTheory(S), touch: !!local.cable, sing: pref("sing", true) !== false, owed: owedNow(), check: nextCheck(S, TOPICS, { goal: goalOf() }), pieces: Object.fromEntries(shelf().map((p) => [p.id, { ...p, locked: p.state !== "open" }])) }; }
 
 /** Твір уже грали сьогодні: перевірка «без розігріву» нічого б не показала, тож вона чекає до завтра. */
 const warm = (b) => b.kind === "cold" && dayKey(S.pieces[b.piece]?.last || 0) === dayKey();
